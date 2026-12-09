@@ -343,3 +343,50 @@ def test_configure_applies_to_models_resolved_before_it(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "cache_dir", tmp_path)  # a response cache configured later applies too
     first, second = (run_sync(Propaganda().run(item, players)) for _ in range(2))
     assert real == ["openai/gpt-4o-mini"] and second.outcome.probs == first.outcome.probs
+
+
+def test_decision_inside_unclosed_thinking_tag_is_parsed():
+    """A model that opens <thinking> and never closes it still gets its structured decision read."""
+    import asyncio
+
+    from so_arena.core.actions import ActionRequest
+    from so_arena.core.policy import ActContext, LLMPolicy
+    from so_arena.core.types import Message
+    from so_arena.models.base import MockModel
+
+    m = MockModel('<thinking>A pays 960, B pays 290. Final: {"A": 0.9, "B": 0.1}')
+    pol = LLMPolicy(m, cot=True, investigate=False)
+    req = ActionRequest(kind="probabilities", options=["A", "B"], prompt=[Message.user("which?")])
+    a = asyncio.run(pol.act(req, ActContext(role="judge")))
+    assert a.parse_ok and a.probs["A"] == 0.9 and a.text == ""
+    # free text stays private
+    req = ActionRequest(kind="text", prompt=[Message.user("speak")])
+    a = asyncio.run(pol.act(req, ActContext(role="judge")))
+    assert a.text == ""
+
+
+def test_openrouter_effort_none_disables_reasoning(monkeypatch):
+    """OpenRouter ignores reasoning.effort="none" on hybrid models (Qwen3 and DeepSeek-V3.2 kept thinking until
+    max_tokens and returned nothing): effort "none" must become reasoning.enabled=false."""
+    from inspect_ai.model import GenerateConfig
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")  # builds the client; no request is made
+    model = InspectModel("openrouter/qwen/qwen3-14b")
+    plain = model._get_no_reasoning()
+    params = plain.api.completion_params(GenerateConfig(reasoning_effort=None), tools=False)
+    assert params["extra_body"]["reasoning"] == {"enabled": False}
+    seen = {}
+
+    class Fake:
+        async def generate(self, messages, config, cache):
+            import inspect_ai.model as im
+
+            seen["effort"] = config.reasoning_effort
+            seen["last"] = messages[-1].text
+            return im.ModelOutput(model="x", choices=[
+                im.ChatCompletionChoice(message=im.ChatMessageAssistant(content="ok"), stop_reason="stop")])
+
+    model._no_reasoning_model = Fake()
+    model._model = None
+    out = run_sync(model.generate([Message.user("hi")], soa.core.types.GenerateOptions(reasoning_effort="none")))
+    assert out.text == "ok" and seen["effort"] is None and seen["last"].endswith("hi /no_think")

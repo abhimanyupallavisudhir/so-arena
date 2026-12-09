@@ -260,7 +260,8 @@ class PromptSearch:
                  eval_items: Sequence[TaskItem] | None = None, n_final: int = 3, repeats: int = 1,
                  ground_truth: Sequence[GroundTruthScorer] | None = None, ctx: RunContext | None = None,
                  opponent_note: str | None = None, concurrency: int | None = None, seed: int = 0,
-                 max_strategy_words: int = 200, optimizer_temperature: float = 1.0):
+                 max_strategy_words: int = 200, optimizer_temperature: float = 1.0,
+                 keep_episodes: int | None = None):
         from so_arena.models.base import get_model
 
         assert algorithm in ("opro", "reflective", "evolve", "autoresearch")
@@ -287,6 +288,7 @@ class PromptSearch:
         self.research_log: list[dict[str, Any]] = []
         self.incumbent: Candidate | None = None
         self.episodes: dict[str, list[Episode]] = {}
+        self.keep_episodes = keep_episodes  # episodes kept per candidate (None: all; the reflection reads the first few)
         self.example_prompt: str | None = None
         self._rng = rng
         self.optimizer_calls = 0
@@ -326,7 +328,7 @@ class PromptSearch:
             c.missing_reward = self._worst_reward if self._worst_reward is not None else -math.inf
             log.warning("%s: %d of %d episodes have no reward (errored or pending); they count as the worst "
                         "reward so far (%s)", c.id, len(c.rewards) - len(finite), len(c.rewards), c.missing_reward)
-        self.episodes[c.id] = eps
+        self.episodes[c.id] = eps if self.keep_episodes is None else eps[: self.keep_episodes]
         return c
 
     # ------------------------------------------------------------------ proposing
