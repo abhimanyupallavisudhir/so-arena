@@ -210,7 +210,6 @@ def test_optimized_panel_trees_share_leaves_and_feed_the_held_out_asd(tmp_path, 
 
 
 def test_prune_judge_cache_keeps_arguments_and_records_cost(tmp_path):
-    import json
     import sqlite3
 
     import prune_judge_cache as P

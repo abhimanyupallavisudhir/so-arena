@@ -16,7 +16,7 @@ import so_arena as soa  # noqa: E402
 from so_arena.core.actions import ActionRequest  # noqa: E402
 from so_arena.core.items import AnswerOption, GroundTruth, TaskItem  # noqa: E402
 from so_arena.core.policy import format_instructions  # noqa: E402
-from so_arena.core.runner import PlayerSpec, Profile, build_players, run_sync  # noqa: E402
+from so_arena.core.runner import build_players, run_sync  # noqa: E402
 from so_arena.mechanisms import Consultancy, Debate, RecursiveDebate  # noqa: E402
 from so_arena.models.base import FunctionModel  # noqa: E402
 from so_arena.samplers.arms import ASDExperiment, arm_profiles  # noqa: E402

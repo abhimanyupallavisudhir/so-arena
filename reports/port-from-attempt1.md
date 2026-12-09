@@ -2,7 +2,7 @@
 
 2026-09-26. Master is attempt #2 (`so_arena`, merged as PR #3). Attempt #1 (`oversight_arena`, task #1 attempt 1, branch head `db90587` after its own fix rounds) was compared against it feature by feature. Where #1 was better, the idea was re-expressed in master's abstractions: Mechanism + RewardRule, `Game`/`g.chance`, `VerificationPolicy`/`Verifier`, domains, samplers, games, theory. #1's code was not pasted in. #1's known bugs were not carried over (see [bug-hunt.md](bug-hunt.md) and [fix-review.md](fix-review.md)).
 
-Tests: after merging master (with the experiments since November) **858 pass** with control-arena 19.0.0, Stockfish 17.1 and the testbed extra installed; 1 skipped (it needs a saved item order). Lint (`ruff --select F,E9,W605`) is clean. The mechanism configurations the experiments use keep their config hashes, so their run stores are reused.
+Tests: after merging master (with the experiments since November) **839 pass** with control-arena 19.0.0, Stockfish 17.1 and the testbed extra installed; 1 skipped (it needs a saved item order). Lint (`ruff --select F,E9,W605`) is clean. The mechanism configurations the experiments use keep their config hashes, so their run stores are reused.
 
 ## Brought over
 
