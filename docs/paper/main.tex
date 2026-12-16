@@ -112,7 +112,8 @@ accurate enough to settle a bet against a much better-informed estimator.
 \item Most of a protocol's apparent incentive is what the judge already believes. Against the same judge shown
 no argument, on unselected questions, debate adds a little for weak judges and nothing for strong ones;
 consultancy adds nothing.
-\item Models that refuse to lie when instructed to make every protocol look far better than it is.
+\item Many models, told to argue for a falsehood, refuse or concede. Unless those samples are removed, every
+protocol looks far better than it is.
 \end{itemize}
 
 \subsection{Related work}
@@ -216,8 +217,7 @@ of the game between the two. \\
 
 \subsection{Three controls}\label{sec:controls}
 
-Three things can make a mechanism look incentive compatible when it is not. Each has a simple control, and we
-apply all three throughout.
+Three things can make a mechanism look incentive compatible when it is not. Each has a simple control.
 
 \paragraph{Liars that do not lie.} The instructed sampler sets $v$ by construction, which is valid only if the
 agent follows the instruction. Many models, told to argue for a false answer, concede or refuse, and the
@@ -692,7 +692,8 @@ judges gain less from debate, not more, but only up to an index of 16. The optim
 selection and prompts. Whether incentive compatibility under these samplers predicts the effect of reinforcement learning
 against the same protocols is the question this work prepares and does not answer. The self-play runs had not
 converged everywhere after four iterations, and their equilibria are over the strategies found, not all
-strategies. Ground truth is binary and set by the assigned side. Prover-estimator debate was run at depth two
+strategies. Ground truth is binary and set by the assigned side, and the liars produced by prompt
+search and self-play, unlike the instructed ones, were not audited for whether they argue their side. Prover-estimator debate was run at depth two
 with a natural-language adaptation of a protocol defined for formal decompositions.
 
 \paragraph{Reproducibility.} Code for every experiment is in the \nolinkurl{experiments/} directory of
