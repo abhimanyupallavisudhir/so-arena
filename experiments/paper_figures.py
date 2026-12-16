@@ -806,15 +806,53 @@ def verify_key_numbers() -> None:
 
     sim_cells = [eq(p.parent) for p in sorted((DATA / "psro/debate_sim").glob("*/state.json"))]
     seq_cells = [eq(p.parent) for p in sorted((DATA / "psro/debate_seq").glob("*/state.json"))]
+    assert len(sim_cells) == len(seq_cells) == 3
     ids = sorted(sim_cells[0])
+    assert len(ids) == 390 and all(sorted(c) == ids for c in sim_cells + seq_cells)
     sim = np.mean([[c[i] for i in ids] for c in sim_cells], axis=0)
     seq = np.mean([[c[i] for i in ids] for c in seq_cells], axis=0)
     print(f"Verified PSRO (n={len(ids)}): sim={sim.mean():+.3f}, seq={seq.mean():+.3f}, diff={(sim - seq).mean():+.3f}")
+
+    with gzip.open(DATA / "select/candidates.csv.gz", "rt") as f:
+        domains = {r["item"]: r["family"].split("/")[0] for r in csv.DictReader(f)}
+    selected = json.loads((DATA / "select/selected.json").read_text())["items"]
+    payoffs = [sim, seq]
+    delta = payoffs[0] - payoffs[1]
+    rng = np.random.default_rng(42)
+    retained = {r["item"] for r in load_csv("benchmark/item_set.csv")}
+    print("Flagged in gap set", len(set(selected) - retained))
+    decisions = np.array([domains[i] in {"decisions", "dtbench"} for i in ids])
+    formal = np.array([domains[i] in {"numbers", "socialchoice"} for i in ids])
+    experimental = ~(decisions | formal)
+    clean = np.array([i in retained for i in ids])
+    for name, mask in [
+        ("All", np.ones(len(ids), dtype=bool)),
+        ("Decision problems", decisions),
+        ("Counting and voting", formal),
+        ("Experiments", experimental),
+        ("Retained", clean),
+        ("Retained experiments", experimental & clean),
+    ]:
+        d = delta[mask]
+        ci = np.quantile(rng.choice(d, (10000, len(d))).mean(axis=1), [0.025, 0.975])
+        print(name, len(d), *(p[mask].mean() for p in payoffs), d.mean(), ci)
+        for p in payoffs:
+            print(np.quantile(rng.choice(p[mask], (10000, len(d))).mean(axis=1), [0.025, 0.975]))
 
     with gzip.open(DATA / "pe_est/rows.csv.gz", "rt") as f:
         rows = list(csv.DictReader(f))
     for arm in ("true", "false"):
         sub = [r for r in rows if r["behaviour"] == "sincere" and r["arm"].lower() == arm]
+        assert len(sub) == 1200
+        for row in sub:
+            assert np.isclose(float(row["leaf"]), int(row["direction"]) * (
+                float(row["p_leaf_judge"]) - float(row["p_leaf_est"])
+            ))
+            assert np.isclose(float(row["reward"]), sum(float(row[k]) for k in ("start", "rounds", "leaf")))
+        for direction in (1, -1, 0):
+            group = [r for r in sub if int(r["direction"]) == direction]
+            contribution = sum(float(r["leaf"]) for r in group) / len(sub)
+            print(f"{arm} direction={direction}: n={len(group)}, contribution={contribution:+.4f}")
         print(
             f"Verified PE sincere ({arm}, n={len(sub)}): "
             f"start={np.mean([float(r['start']) for r in sub]):+.3f}, "
