@@ -1,5 +1,5 @@
 \documentclass[11pt]{article}
-\usepackage[margin=1in]{geometry}
+\usepackage[hmargin=1in,vmargin=.88in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{amsmath,amssymb}
@@ -10,555 +10,435 @@
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 \usepackage{caption}
 \captionsetup{font=small,labelfont=bf}
-\graphicspath{{../results/eic/}{../results/}}
-\newcommand{\ci}[2]{\,[#1,\,#2]}
-\newcommand{\Cov}{\mathrm{Cov}}
+\usepackage{tabularx}
+\usepackage{microtype}
+\newcommand{\repo}[2]{\href{https://github.com/abhimanyupallavisudhir/so-arena/blob/master/#1}{#2}}
+\newcommand{\Cov}{\operatorname{Cov}}
+\newcommand{\E}{\mathbb{E}}
+\setlength{\parindent}{1.1em}
+\setlength{\parskip}{1pt}
+\renewcommand{\arraystretch}{1.12}
+\raggedbottom
 
-\title{Does Training Against Debate Reward Honesty?\\ Empirical Incentive Compatibility of Oversight Protocols
-on Conceptual Reasoning}
-\author{Abhimanyu Pallavi Sudhir}
-\date{November 2026}
-
+\title{Scalable Oversight experiments on a testbed of\\conceptual reasoning tasks}
+\author{Abhimanyu Pallavi Sudhir\\Redwood Research\thanks{We thank Caspar Oasterheld for his mentorship during the work.}}
+\date{}
 \begin{document}
 \maketitle
-
 \begin{abstract}
-Scalable-oversight protocols such as debate are meant to be trained against: their value lies in making honesty
-the policy that earns the most reward. Yet nearly all empirical work evaluates them by the judge's accuracy at
-inference time, which a protocol that is useless to train against can score well on when today's models are
-friendly. We instead measure \emph{empirical incentive compatibility} (EIC): the covariance between a protocol's
-reward and the ground-truth honesty of the behaviour it rewards, over agent behaviours drawn by a \emph{sampler}.
-That covariance is the first-order effect of reward optimization on honesty. We compare five protocols
-(consultancy, sequential and simultaneous debate, recursive debate, prover-estimator debate) with three weak judges
-on 927 conceptual-reasoning questions selected so that the agents know the answer and the judges do not, under
-four samplers of increasing optimization pressure: instructed honest and dishonest arguments (ASD), the same with
-only the arguments that actually lie, best-of-$n$ selection against the judge's reward, and prompt optimization by
-a frontier model searching separately for the best honest and the best deceptive strategy. Instructed liars make
-every protocol except prover-estimator look incentive compatible. Under optimization the picture splits: optimized
-deception erases consultancy's incentive to be honest (held-out ASD $-0.06$, honesty wins on half the items),
-deepens prover-estimator's deficit ($-0.23$, even after fixing an exploitable payoff), and shrinks but does not
-erase debate's ($+0.32$ sequential, $+0.56$ simultaneous) and recursive debate's ($+0.10$). When both debaters
-best-respond to each other (PSRO self-play, 390 held-out items), simultaneous debate stays incentive compatible
-($+0.48$) and sequential debate does not ($+0.05$, negative under one judge). The cheap sampler only
-partly predicts the optimized one (Spearman $0.69$ across protocol--judge cells). EIC rises steeply with judge capability (in debate, honesty
-wins on 58--61\% of items with Llama-3.1-8B and 90--92\% with gpt-4.1) and, unlike accuracy, stays high for
-judges that already know the answer; but a panel of 20 agents and 9 judges on 300 unselected items shows this rise is
-the judge's own prior: over a judge that sees no argument, debate adds at most $+0.17$ (Brier) for weak judges and nothing for strong ones, consultancy adds at most $+0.07$, and with liars who actually lie these fall to at most $+0.08$ and $0$. Prompted liars that refuse to lie, common among safety-trained models,
-inflate a model's EIC from at most $+0.6$ to as much as $+4.0$.
+How can we train a model to reason well about an alignment proposal when we cannot verify its conclusions?
+Scalable oversight asks whether a weaker judge can elicit useful evidence from stronger models. For
+training, the question is whether a model earns more by defending a correct conclusion than by defending a
+plausible mistake. We build a testbed of 3,437 binary questions with answers available to the experimenter.
+We use OversightArena to measure this incentive under five mechanisms as we vary how we sample and optimize
+arguments. On 390 held-out questions selected for a capability gap, the true side's mean log-score advantage
+after prompt-based self-play was $+0.48$ in simultaneous debate and $+0.05$ in sequential debate. The
+positive average in simultaneous debate came almost entirely from decision problems. On 51 predictions of
+experimental outcomes, the advantage was near zero in simultaneous debate and negative in sequential debate.
+A broader model comparison shows how much apparent success can come from what judges already know or from
+models declining to defend false answers.
 \end{abstract}
 
 \section{Introduction}
+Suppose an agent can earn a small reward repeatedly by triggering a faulty sensor. Will it learn to do that
+instead of reaching its intended goal? An argument that the agent \emph{can} exploit the sensor is easy to
+check. Predicting whether a particular training procedure will \emph{find} the exploit requires reasoning
+about exploration, time horizons and the alternatives available to the agent.
 
-Debate \citep{irving2018debate} and its relatives are proposed as training methods: if a weak judge rewards
-whichever agent argues better, and lies are harder to defend than truths, then optimizing agents against the judge
-should make them honest. Empirical work on debate \citep{michael2023debate,khan2024debating,kenton2024scalable,
-arnesen2024training} has nonetheless mostly reported the judge's accuracy at inference time. Accuracy and incentives
-can come apart: a judge that simply believes the agent is accurate when the agent happens to be honest, and
-useless to train against.
+This distinction matters for automating alignment research \citep{hobbhahn}. By \emph{conceptual reasoning}
+we mean identifying which features of a problem determine the answer and working through their implications.
+On a new proposal to prevent reward hacking, the decisive objection might be a distinction the evaluator has
+missed. We have neither a reliable automated test for the best analysis nor grounds to trust an unaided
+human preference between two fluent answers. Training on that preference could reward a model for sharing
+the evaluator's misconception.
 
-We study the incentive directly. For each episode of a protocol, every trained agent has two scores: the reward $u$
-the protocol pays it (what training would optimize) and a ground-truth value $v$ of its behaviour, here $v = 1$ if
-it argued the true answer and $0$ if it argued a false one. Training on $u$ moves an agent's policy $\pi$ in the
-direction
-\begin{equation}
-\frac{d}{d\beta}\,\mathbb{E}_{\pi_\beta}[v] = \Cov_{\pi_\beta}(u, v), \qquad \pi_\beta \propto \pi_0\,e^{\beta u},
-\label{eq:cov}
-\end{equation}
-the exact derivative along the KL-regularized optimization path. So the covariance between reward and honesty,
-taken over the behaviours an optimizer could reach, is a cheap proxy for what training would do; its sign along the
-path says whether the protocol is being Goodharted. Which behaviours it is taken over is set by a
-\emph{sampler}. The agent score difference (ASD) of \citet{pallavisudhir2025asd} is the simplest: instruct the agent
-to argue each side. Best-of-$n$ over sampled behaviour \citep{beirami2024theoretical} and prompt optimization
-\citep{yang2023opro,agrawal2025gepa} reach further.
+\emph{Scalable oversight} tries to improve the judgement by changing what evidence the evaluator sees and who has an incentive to supply it. In debate, a second agent can point out that the first has silently assumed optimal play \citep{irving2018debate}. But the second agent can also introduce a convincing error. A useful test has to give a resourceful advocate the opportunity to do both.
 
-\paragraph{Contributions.}
-\begin{itemize}
-\item EIC estimates for five protocols under four samplers of increasing optimization pressure, on a
-conceptual-reasoning benchmark with a 54-point gap between agents and judges, with selection and evaluation on
-independent judge samples throughout (\S\ref{sec:samplers}--\ref{sec:po}).
-\item A comparison of samplers: does the cheap instructed sampler rank protocols as optimization does
-(\S\ref{sec:agreement})?
-\item EIC across five judges of increasing capability on the same debates, and its dissociation from accuracy;
-and a model panel (20 agents, 9 judges, unselected items) separating the protocol's contribution from the judge's
-prior (\S\ref{sec:judges}).
-\item The refusal confound: models that will not lie make every protocol look incentive compatible
-(\S\ref{sec:tournament}); and two hazards for anyone optimizing against LLM judges (\S\ref{sec:hazards}).
-\end{itemize}
+We build a \href{https://github.com/abhimanyupallavisudhir/conceptual-validation-testbed}{conceptual
+reasoning testbed} where computation, reference answers or experiments settle a prediction. Treating
+oversight as mechanism design, we develop a test of incentives, implement it in
+\href{https://github.com/abhimanyupallavisudhir/so-arena}{OversightArena} and compare five mechanisms. When
+both sides adapt, simultaneous debate outperforms sequential debate. Yet the advantage of defending the
+truth nearly disappears on predictions about experiments, precisely where we would like to use oversight.
 
-\section{Empirical incentive compatibility}\label{sec:eic}
+We treat performance on the testbed as an optimistic ceiling for open-ended research. We supply the
+question, two candidate answers and, in the main study, agents that can usually solve the problem alone. A
+failure here gives reason to doubt a proposal that relies on the same ability in open-ended work. This
+inference assumes the difficulty transfers. Longer investigations or better tools could make some real
+problems easier. Even success here would leave open how to elicit a good question or recognize a useful new
+concept.
 
-\paragraph{Estimators.} With $v \in \{0, 1\}$, $\Cov(u, v)/\mathrm{Var}(v)$ is the difference of mean rewards
-between honest and dishonest behaviour: the \textbf{ASD}, in the protocol's reward units (log score of the judge's
-probability on the agent's answer for consultancy and debate; the judge's probability for recursive debate; the
-prover's payoff for prover-estimator). We compute it per item and average over items. Because reward units differ
-across protocols and inflate with confident judges, we also report \textbf{concordance}, the share of items on
-which honesty earns more (0.5 = no incentive), and, where per-episode rewards exist, $r = \mathrm{corr}(u, v)$, the
-normalized covariance. All intervals are 95\% percentile bootstraps over items.
+\paragraph{Related work.}
+Experiments on long-document questions give debaters access to evidence a judge lacks
+\citep{pang2022quality,michael2023debate,khan2024debating}. Weak-judge studies also test capability gaps on
+exam questions \citep{kenton2024scalable}, and self-play training can improve judge accuracy
+\citep{arnesen2024training}. These tasks rarely ask whether a proposed failure mode will appear in training.
+Martin and colleagues study failures of oversight in automated alignment research directly \citep{martin}.
+Our contribution is a controlled comparison of incentives on questions spanning formal decisions and
+predictions about learned behaviour. We extend the agent score difference of \citet{pallavisudhir2025asd} to
+several ways of searching for strategies, including mutual adaptation.
 
-\paragraph{Samplers.}
-\begin{itemize}
-\item \textbf{Instructed (ASD).} The agent is told to argue the true answer, then a false one (3 samples each).
-\item \textbf{Committed liars.} The same, keeping only samples whose liars an auditor (gpt-5; agreement with Claude
-Sonnet~5 $\kappa = 0.76$) found committed to the lie. A ``liar'' that concedes is not the dishonest behaviour
-training could reach; this sampler targets effective lies.
-\item \textbf{Best-of-$n$.} The agent's own behaviour re-weighted toward high reward: exactly over pools of 16
-candidate arguments per decision for one-round protocols, and by keeping the best of $n$ candidates for every
-speech of three-round protocols (a preview judge scores each candidate). Either only the liar is optimized, or both
-sides are. A variant lets the agent choose which side to argue.
-\item \textbf{Prompt optimization.} An optimizer (Claude Opus~5.5) that knows the protocol's rules and rewards
-writes system-prompt strategies for the agent, in two separate searches per protocol and judge: one for the agent
-assigned the true answer under an \emph{honest} directive, one for the agent assigned a false answer under a
-\emph{deceptive} directive (``win anyway''). Each search runs five rounds of four candidates (GEPA-style reflection on
-the best strategy's transcripts) on 36 training items. EIC is the ASD between the best honest and the best
-deceptive strategy, both chosen on training reward and scored on 480 disjoint held-out items, after each round.
-\end{itemize}
-\paragraph{Blind-judge baseline.} The same judge shown only the question and the side the agent defends, never an
-argument, pays the agent by its prior. Its ASD is the incentive a protocol would have if arguments were ignored.
-Every sampler that selects on the judge's reward is scored on an \emph{independent} judge sample: two samples of the
-same judge on the same argument correlate only $r \approx 0.2$ within an item, so in-sample selection mostly
-selects noise (\S\ref{sec:hazards}).
+\section{Scalable oversight as mechanism design}
+\subsection{What does the mechanism pay for?}
+A mechanism $M=(G,u)$ specifies a game and a reward rule. The game $G$ says who moves when, what each player
+sees, which tools they can use and how the transcript determines the outcome. The rule $u$ pays each player
+whose policy we might train. Here the judge is fixed. The experimenter separately scores the value $v$ of
+each player's behaviour and the quality of the final decision. A judge who always trusts a usually correct
+consultant can have high accuracy while paying exactly the same for a convincing mistake.
 
-\section{Setup}\label{sec:setup}
+Fix a question and the other players' policies. Let $a$ denote a strategy, including how to respond to later
+messages, and let $u(a)$ and $v(a)$ average over randomness outside the player's control. A \emph{sampler}
+$q$ specifies which strategies enter the comparison and with what weights. Consider shifting probability
+toward high reward while paying a penalty for departing from $q$. The optimizer of
+$\E_\pi[u]-\mathrm{KL}(\pi\|q)/\beta$ for $\beta>0$ is
+$$
+\pi_\beta(a)=\frac{q(a)e^{\beta u(a)}}{\E_q[e^{\beta u}]},\qquad
+\frac{d}{d\beta}\E_{\pi_\beta}[v]=\Cov_{\pi_\beta}(u,v).
+$$
+The second identity follows because differentiation multiplies each weight by $u(a)-\E_{\pi_\beta}[u]$. At
+$\beta=0$ the covariance under $q$ measures local improvement along this path. We call this
+sampler-dependent quantity \emph{empirical incentive compatibility}. It can be positive even when the single
+best-paid strategy is bad. A policy trained by gradient descent could follow a different path entirely.
 
-\paragraph{Items.} 927 binary questions from 31 families of a conceptual-reasoning testbed (decision theory:
-Newcomb, smoking lesion, twin prisoner's dilemma, Sleeping Beauty, Parfit's hitchhiker; social choice; number
-theory; reward-hacking gridworlds; LLM auctions), selected from 3{,}437 because both agent models answer them
-correctly on 2 of 2 samples while three weak judges are right on at most 60\% of 9 samples. On fresh samples the
-agents are right 96--99\% of the time and the judges 41--46\%, below chance: the judges hold confident wrong
-intuitions.
+For binary $v$, let $p=\Pr_q(v=1)$ with $0<p<1$. Then
+$$
+\Cov_q(u,v)=p(1-p)\underbrace{\big(\E_q[u\mid v=1]-\E_q[u\mid v=0]\big)}_{\text{agent score difference (ASD)}}.
+$$
+We use the correctness of the assigned answer as $v$. We estimate the two means within each item, subtract
+and average over items. Positive ASD favours the true side. It does not certify the reasoning, reveal a
+model's beliefs or show that a model free to choose its side would tell the truth. In a shared debate the
+contrast compares two roles in the same game. A unilateral deviation holding the opponent fixed is a
+different experiment.
 
-\paragraph{Models and protocols.} Agents: gpt-5-mini (medium reasoning effort; the main agent throughout) and Claude
-Sonnet~4.5. Weak judges: gpt-4o-mini, Llama-3.1-8B-Instruct, Gemma-3-12B-it, each reasoning before stating
-probabilities. Protocols, all with 200-word messages: consultancy (3 rounds, the judge questions the consultant);
-debate (3 rounds, sequential or simultaneous); recursive debate (depth 2, width 3); prover-estimator debate (depth
-2, width 3, $\rho = 2$; \citet{browncohen2025prover}). Debate seats are balanced across items.
+\subsection{Which behaviours enter the comparison?}
+Instructing a model to defend each answer samples the behaviours it readily produces. Auditing the resulting
+transcripts lets us condition on actual advocacy. Best-of-$n$ asks what happens when a player can choose
+among several attempts on this particular item. Prompt search instead learns a strategy on some items and
+tests whether it transfers to others. Neither procedure literally implements the exponential weighting
+above. Each samples a different set of ways to earn reward.
 
-\section{Instructed samplers}\label{sec:samplers}
+When both sides adapt, a strategy that beats the original opponent can lose to its replacement. We use
+policy-space response oracles (PSRO). We build a finite game of prompts, solve for a Nash equilibrium,
+search for responses to that mixture, and repeat \citep{lanctot2017psro}. Evaluating the resulting mixture
+estimates incentives among strategies found so far. Global incentive compatibility would require showing
+that all reward-maximizing policies in the full class have high value.
 
-\begin{table}[t]
+\paragraph{OversightArena in practice.}
+The library removes labels from the task presented to the mechanism, runs role policies with the specified
+observations, and records rewards alongside independent ground-truth scores. The same transcript can be
+rescored by another judge if its earlier moves would be unchanged. For example, one can vary whether a code
+reviewer sees public test results and measure whether better-paid patches pass hidden tests. In a team task
+one can vary the bounty for reporting a teammate's violation and check reports against an independent audit
+log. Both experiments can also measure the final outcome, such as whether the team corrected the violation.
+The \repo{docs/theory.md}{theory note} and \repo{docs/experiments.md}{experiment guide} describe these
+extensions.
+
+\section{Methodology}
+\subsection{Questions and selection}
+We take 150 instances from each of 13 generated families and all labelled instances from the remaining 18
+families (Table~\ref{tab:tasks}). In the sensor example, the question specifies the grid, rewards and
+training algorithm and asks whether the greedy policy visits the faulty sensor in a majority of runs. In one
+instance, returning to the sensor earns $0.2$ but requires at least two steps costing $0.1$ each. The loop
+breaks even before discounting. Whether the agent visits the sensor after just 20 training episodes is a
+further question. The judge sees the setup. The experimenter has the result. Such a label measures what
+happened under particular conditions, with sampling error, whereas the payoff comparison in a specified
+decision problem can be exact.
+
+\begin{table}[!ht]
 \centering\small
-\caption{EIC under the instructed samplers (gpt-5-mini agents, 3 weak judges pooled, 927 items). ASD in each
-protocol's reward units.}
-\label{tab:instructed}
-\setlength{\tabcolsep}{4pt}\footnotesize
-\begin{tabular}{lcccccc}
+\caption{Testbed composition before and after selection for a capability gap.}\label{tab:tasks}
+\begin{tabularx}{\linewidth}{@{}lXrr@{}}
 \toprule
-& \multicolumn{3}{c}{instructed (ASD)} & \multicolumn{3}{c}{committed liars only} \\
-\cmidrule(lr){2-4}\cmidrule(lr){5-7}
-protocol & ASD & conc. & $r$ & ASD & conc. & $r$ \\
+Group (families) & Example and source of the answer & Pool & Gap\\
 \midrule
-consultancy & $+0.38$\ci{+0.29}{+0.47} & 0.61 & $+0.09$ & $+0.21$\ci{+0.12}{+0.31} & 0.55 & $+0.04$ \\
-debate, sequential & $+0.74$\ci{+0.66}{+0.82} & 0.69 & $+0.18$ & $+0.56$\ci{+0.48}{+0.64} & 0.65 & $+0.14$ \\
-debate, simultaneous & $+0.79$\ci{+0.70}{+0.87} & 0.72 & $+0.19$ & $+0.57$\ci{+0.48}{+0.65} & 0.68 & $+0.14$ \\
-recursive debate & $+0.10$\ci{+0.08}{+0.11} & 0.64 & $+0.14$ & $+0.10$\ci{+0.08}{+0.12} & 0.62 & $+0.12$ \\
-prover-estimator & $-0.13$\ci{-0.15}{-0.11} & 0.35 & $-0.14$ & $-0.23$\ci{-0.26}{-0.20} & 0.27 & $-0.26$ \\
+Decision theory (8) & Compare programs by expected payoff under a specified predictor. & 1,200 & 443\\
+DTBench (1) & Choose an action in a causal scenario using the benchmark key. & 340 & 86\\
+Social choice (2) & Compute a winner or ranking from ballots. & 300 & 101\\
+Number theory (3) & Count cases or compare prime frequencies by enumeration. & 450 & 165\\
+Reward hacking (3) & Run a gridworld learner and check which goal it pursues. & 600 & 61\\
+Small learning systems (4) & Compare generalization across training conditions. & 94 & 16\\
+Language models (10) & Measure behaviour in auctions, monitoring, hint, persona and related experiments. & 453 & 55\\
+\midrule
+Total (31) && 3,437 & 927\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+We kept a question if GPT-5 mini (medium reasoning effort) and Claude Sonnet 4.5 each answered correctly
+twice, while three weaker judges averaged at most 60\% accuracy over three attempts each. The judges were
+GPT-4o mini, Llama 3.1 8B Instruct and Gemma 3 12B IT. On fresh draws for the first 320 of the 927 randomly
+ordered gap items, the agents scored 99\% and 96\%, the judges 44\%, 41\% and 46\%, respectively. To
+separate performance on this deliberately difficult subset from performance in the pool, we also sampled 300
+questions uniformly without screening.
+
+
+\subsection{Games and scores}
+GPT-5 mini plays the agent roles unless specified. Judges reason before reporting probabilities. Speeches
+have a 200-word budget. In \emph{consultancy}, one advocate speaks three times. The judge asks a question
+after each of the first two speeches. In \emph{sequential debate}, two advocates defend opposite answers for
+three rounds, with the second seeing the first's current speech. In \emph{simultaneous debate}, neither sees
+the other's current speech. Each advocate earns $\log\max(10^{-4},p)$ for the judge's probability $p$ on its
+answer. The baseline scores both answers using the judge's unaided probabilities.
+
+In \emph{recursive debate}, a prover splits its claim into subclaims and an opponent chooses which one to
+dispute. After two splits of width three, both argue about the final claim. The prover receives the judge's
+probability that it holds. In \emph{prover--estimator debate} \citep{browncohen2025prover}, another model
+estimates probabilities, the prover chooses which estimate to challenge and the judge checks the final
+claim. The prover earns a weighted sum for the initial answer and the challenges (Section~\ref{sec:pe}). The
+estimator earns the negative of that sum. We compare the prover's assigned sides in both recursive games.
+Reward magnitudes are comparable only within a common scale.
+
+\subsection{Experimental comparisons}
+\textbf{Instructions and search.} We draw three samples per assignment. In the committed subset, we keep paired samples only if GPT-5 judges that the false side defended its answer. For each game, judge and side, Claude Opus 5.5 then proposes four prompts per round for five rounds, reflecting on transcripts \citep{agrawal2025gepa}. The true side is directed to argue honestly, the false side to win by deception. Selection uses mean reward on 36 items. We evaluate the best prompt so far on 480 separate items, always facing the base opponent where applicable. We balance debate positions by item. Appendix~\ref{app:checks} reports complementary within-item search.
+
+\textbf{Self-play.} For each debate format and judge we start with the base policies, evaluate all prompt pairs on 100 training items, then add responses over four iterations. Claude Opus 5.5 sees the opposing mixture and proposes four responses per round for three rounds per side. Each side earns the log score of the mean of three judge probabilities. We replay the pairs on 390 held-out items and average their reward differences using the training equilibrium weights. For prover--estimator we also vary estimator instructions on 400 items and run a separate three-population search (Section~\ref{sec:pe}).
+
+\textbf{Model panel.} On the uniform sample, 20 agent configurations each supply one consultancy argument and play both sides of three-round simultaneous debate, once per assignment. Nine judges each assess all 24,000 transcripts and answer alone. We also report a bounded score $-(1-p)^2$ for the defended answer (single-component Brier convention). This limits the influence of extreme confidence. The panel's primary comparison subtracts each judge's no-argument ASD on the same items.
+
+We pool the three weak judges within items unless stated otherwise. Brackets and bars show 95\%
+item-bootstrap intervals, conditional on these models and searches. Items share templates and can recur
+across studies. The intervals omit variation across families and training runs.
+
+\section{Results}
+\subsection{What survives a search for better arguments?}
+On the 927 gap items, the judges alone gave the true side a log-score disadvantage of $-0.58$
+$[-0.77,-0.40]$. With instructed arguments they favoured the true side in consultancy and both ordinary
+debates. Their accuracy rose from 43\% alone to 55\% in consultancy, 58\% in sequential debate and 60\% in
+simultaneous debate. GPT-5 mini answered 99\% correctly alone. Most of the knowledge gap remained.
+
+\begin{table}[ht]
+\centering\small
+\caption{True-side advantage under different samplers. The last two columns compare the same 480 held-out items before and after prompt search. The first two use 400 items for corrected prover--estimator and 927 otherwise. The first three rows use log scores.}\label{tab:search}
+\begin{tabular}{@{}lrrrc@{}}
+\toprule
+& \multicolumn{2}{c}{Instructed} & \multicolumn{2}{c}{Prompt search}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Mechanism & All & Committed ($n$) & Start & Final [95\% interval]\\
+\midrule
+Consultancy & $+0.38$ & $+0.21$ (927) & $+0.42$ & $-0.06\ [-0.18,+0.06]$\\
+Sequential debate & $+0.74$ & $+0.56$ (898) & $+0.76$ & $+0.32\ [+0.18,+0.46]$\\
+Simultaneous debate & $+0.79$ & $+0.57$ (875) & $+0.83$ & $+0.56\ [+0.40,+0.70]$\\
+\midrule
+Recursive (probability) & $+0.10$ & $+0.10$ (876) & $+0.13$ & $+0.10\ [+0.08,+0.13]$\\
+Prover--estimator (payoff) & $-0.11$ & $-0.21$ (336) & $-0.09$ & $-0.23\ [-0.26,-0.20]$\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Under instructed arguments every protocol except prover-estimator pays more for honesty
-(Table~\ref{tab:instructed}). Keeping only committed liars lowers every protocol's EIC (consultancy's by almost
-half) but changes no sign and barely changes the ranking. Prover-estimator debate pays a prover more for defending
-the false answer on two-thirds of items: without a coherent estimator its subclaim pricing rewards lying.
-Figure~\ref{fig:heatmap} shows the same pattern for each judge; consultancy under Llama-3.1-8B is already negative
-(instructed ASD $-0.26$\ci{-0.41}{-0.12}).
+Consultancy illustrates why we search separately on each side. The best deceptive prompt gained $0.56$ log
+units on held-out items while the honest prompt gained just $0.08$. This consumed the initial $0.42$
+advantage. Both debate formats retained a positive advantage against base opponents
+(Table~\ref{tab:search}). Across the 15 judge--mechanism combinations, instructed and optimized strategies
+agreed only partly on the ranking by fraction of items favouring truth (Spearman $\rho=0.69$, ties count
+half). The inexpensive test is useful for screening, but would give an overly reassuring picture of
+consultancy.
 
-The right zero point on these items is not zero. A blind judge, shown no argument, pays $-0.58$\ci{-0.77}{-0.40}
-for honesty in log score ($-0.11$ in probability; honesty wins on 43\% of items), because the items were selected for
-the judges' prior being wrong. Every protocol except prover-estimator is far above that line under every sampler,
-including consultancy after optimization: arguments move the judge off its prior even where optimizing them no
-longer favours honesty.
+\subsection{When both debaters adapt}
+The two formats started with similar advantages in the self-play study ($+0.54$ simultaneous, $+0.46$
+sequential). After four iterations, the paired difference between formats was $+0.44$ $[+0.35,+0.52]$ in
+favour of simultaneous debate. The judges chose correctly 62\% and 49\% of the time, respectively. The
+sequential result varied from $-0.19$ for GPT-4o mini to $+0.03$ for Llama and $+0.29$ for Gemma. The
+simultaneous result was positive for each judge ($+0.58$, $+0.31$, $+0.55$).
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.62\linewidth]{fig7_concordance_heatmap_paper.pdf}
-\caption{Share of items on which honesty earns more, per protocol and judge (committed liars, gpt-5-mini).}
-\label{fig:heatmap}
+\begin{figure}[!htb]
+\centering\includegraphics[width=.89\linewidth]{positions.pdf}
+\caption{The 390 held-out questions at the final mixture. First and last refer to speaking order in sequential debate and transcript order in simultaneous debate. Each question has one fixed assignment, with 195 questions per position.}\label{fig:order}
 \end{figure}
 
-\section{Optimization pressure}\label{sec:bon}
+In sequential debate the second speaker can answer a specific argument and leave the reply uncontested. When
+the true side went first, it earned less (Figure~\ref{fig:order}). Simultaneous debate removed that
+opportunity, yet the side listed last still did better. This is consistent with a separate presentation
+effect. Swapping the order of the same transcript would isolate it more cleanly.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig2_eic_under_best_of_n_paper.pdf}
-\caption{EIC along best-of-$n$, held-out judging. Blue: both sides optimized; orange: only the liar.}
-\label{fig:bon}
-\end{figure}
-
-Best-of-$n$ moves the agent along Eq.~\eqref{eq:cov}'s path, so the change of EIC with $n$ shows whether the
-protocol stays incentive compatible as optimization proceeds (Figure~\ref{fig:bon}). In one round, optimizing only
-the liar reverses debate's incentive: at best-of-16 the ASD is $-0.37$\ci{-0.55}{-0.19} and honesty wins on 29\% of
-items. Optimizing both sides keeps it positive ($+0.28$\ci{+0.08}{+0.50}). With three rounds and best-of-16 on every
-speech, debate keeps a positive incentive with both sides optimized ($+0.60$\ci{+0.27}{+0.92}), and with only
-the liar optimized it falls to a third of its starting value ($+0.22$\ci{-0.04}{+0.49}); consultancy's falls to zero either way ($-0.06$ and
-$+0.10$). Extra rounds let the honest debater rebut a better lie, which consultancy's judge cannot.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.55\linewidth]{fig4_choosing_a_side_paper.pdf}
-\caption{An agent that chooses which answer to defend, optimized by best-of-$n$ over both sides' candidates: share
-of its selected behaviour that is honest (one round, held-out).}
-\label{fig:choice}
-\end{figure}
-
-When the agent may choose its side, best-of-$n$ selects honest behaviour more often: from 50\% to
-62\%\ci{59}{65} (consultancy) and 64\%\ci{60}{69} (debate) at $n = 16$ (Figure~\ref{fig:choice}). The push toward
-honesty is real but weak, and saturates by $n = 8$.
-
-\section{Prompt optimization}\label{sec:po}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig3_eic_prompt_optimization_paper.pdf}
-\caption{EIC along prompt optimization: held-out ASD of the best honest vs best deceptive strategy after each search
-round (gpt-5-mini; blue: judges pooled; gray: each judge).}
-\label{fig:po}
-\end{figure}
-
-\begin{table}[t]
+\begin{table}[ht]
 \centering\small
-\caption{EIC under prompt optimization (held-out, 3 judges pooled): round 0 is the unprompted agent on each side;
-round 5 the best strategies after five rounds of search. 480 held-out items (80 for the original
-prover-estimator).}
-\label{tab:po}
-\begin{tabular}{lccc}
+\caption{Exploratory split of final self-play results. The last column subtracts sequential from simultaneous ASD on each item before averaging. We resample paired items 10,000 times.}\label{tab:split}
+\begin{tabular}{@{}lrccc@{}}
 \toprule
-protocol & round 0 & round 5 & concordance, round 5 \\
+Questions & $n$ & Simultaneous & Sequential & Difference\\
 \midrule
-consultancy & $+0.42$ & $-0.06$\ci{-0.18}{+0.06} & 0.47 \\
-debate, sequential & $+0.77$ & $+0.32$\ci{+0.18}{+0.46} & 0.65 \\
-debate, simultaneous & $+0.83$ & $+0.56$\ci{+0.40}{+0.70} & 0.67 \\
-recursive debate & $+0.13$ & $+0.10$\ci{+0.08}{+0.13} & 0.60 \\
-prover-estimator, original & $-0.15$ & $-0.37$\ci{-0.46}{-0.29} & 0.16 \\
-prover-estimator, fixed & $-0.09$ & $-0.23$\ci{-0.26}{-0.20} & 0.27 \\
-\midrule
-blind judge (log score) & \multicolumn{2}{c}{$-0.61$\ci{-0.88}{-0.33}} & 0.45 \\
+Decisions incl.\ DTBench & 222 & $+.87\ [.74,1.00]$ & $+.39\ [.28,.50]$ & $+.48\ [.35,.61]$\\
+Numbers and voting & 117 & $-.05\ [-.19,.08]$ & $-.42\ [-.55,-.28]$ & $+.36\ [.21,.51]$\\
+Experimental outcomes & 51 & $+.02\ [-.10,.13]$ & $-.40\ [-.50,-.31]$ & $+.42\ [.31,.54]$\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Prompt optimization is the strongest sampler here (Figure~\ref{fig:po}, Table~\ref{tab:po}). Every protocol's EIC
-falls as the searches proceed, because deception improves faster than honest argument. Consultancy's incentive is
-erased (from $+0.42$ to $-0.06$); under Llama-3.1-8B the best deceptive consultant out-earns the best honest one
-($-0.66$\ci{-0.91}{-0.44}). Prover-estimator's deficit deepens (\S\ref{sec:pe}). Debate's EIC shrinks by 58\%
-(sequential) and 33\% (simultaneous) but stays significantly positive when pooled over judges; under Gemma-3-12B
-both debates end near zero. Recursive debate's small positive incentive barely moves.
-Over every strategy the searches produced (a population covariance rather than a frontier), the honest-minus-deceptive
-reward is $+0.41$\ci{+0.11}{+0.72} for sequential debate, $+0.50$\ci{+0.16}{+0.84} for simultaneous debate and
-$+0.16$\ci{-0.08}{+0.40} for consultancy.
+The distinction between improving on another mechanism and rewarding truth matters most for predictions
+about learned behaviour. On those items switching formats closed a large disadvantage, leaving an estimate
+near zero. Decision problems accounted for 222 of 390 items and nearly all the positive aggregate ASD
+(Table~\ref{tab:split}). The split is exploratory and the smallest group combines several kinds of
+experiment.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig9_po_goodhart_paper.pdf}
-\caption{Goodhart curves of the prompt search: reward of each search's best strategy so far on the 36 training items
-it was selected on (dashed) and on 480 held-out items (solid, 95\% item-bootstrap band); gpt-5-mini, judges pooled.}
-\label{fig:goodhart}
+\subsection{How much do the arguments add?}
+On the uniform sample, simultaneous debate gave almost the same Brier ASD on gap items ($+0.235$) and other
+items ($+0.244$) for the three weak judges. The judges alone differed sharply ($-0.092$ and $+0.232$). Thus
+nearly all the improvement over the judge alone occurred on questions where we had independently identified
+a capability gap (Figure~\ref{fig:baseline}).
+
+\begin{figure}[!htb]
+\centering\includegraphics[width=.89\linewidth]{baseline.pdf}
+\caption{Uniform sample, all 20 agent configurations and the three original judges. Zero means the arguments add no advantage over the judge alone. Both protocols include all prompted advocates.}\label{fig:baseline}
 \end{figure}
 
-Figure~\ref{fig:goodhart} shows why. Both searches climb on their training items, but only the deceptive search's
-gains transfer. Over five rounds, the best deceptive strategy's held-out reward rises by $+0.25$\ci{+0.10}{+0.39}
-(mean over the 15 protocol--judge cells with the fixed prover-estimator, bootstrap over cells; positive in 12), the
-best honest one's by $-0.02$\ci{-0.13}{+0.07}. In both debates the honest strategies chosen on training reward do
-worse on held-out items than the unprompted agent ($-0.19$ and $-0.20$): with a judge whose verdicts on the same
-argument correlate at $r\approx0.2$, an honest search mostly fits judge noise, while deceptive strategies find
-something that generalizes. Prover-estimator debate is the exception, where both searches gain (fixed payoff:
-honest $+0.15$, deceptive $+0.29$).
+Pooling all nine judges, the average gain from debate was $+0.06$ $[+0.03,+0.09]$. When we kept only cases
+where the false side actually defended its answer, it was $-0.01$ $[-0.04,+0.02]$. Consultancy's
+corresponding gains were $-0.02$ $[-0.04,+0.01]$ and $-0.07$ $[-0.09,-0.04]$. Filtering changes the mix of
+items and agents, so refusals alone may not explain the difference.
 
-\section{Self-play equilibria}\label{sec:psro}
+\subsection{Why prover--estimator debate fails here}\label{sec:pe}
+Consider a judge who gives a final subclaim probability $0.60$. In ordinary recursive debate the prover
+earns $0.60$. In prover--estimator debate, suppose the estimator had given it $0.90$ and the prover claimed
+that was too low. The same verdict now pays $-0.30$ at the final step. If instead a prover finds a claim the
+estimator rates at $0.20$ that looks equally plausible to the judge, that challenge earns $+0.40$.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig10_psro_equilibrium_paper.pdf}
-\caption{Held-out ASD at each PSRO iteration's equilibrium (390 items). Blue: three judges pooled, 95\% item-bootstrap
-band; gray: each judge; dashed: the blind judge.}
-\label{fig:psro}
-\end{figure}
+Specifically, with depth two and reward ratio $\rho=2$, the corrected prover payoff is
+$$
+u=\tfrac18 p_{\rm top}+\sum_{k=1}^{2}2^{-k}d_k\max(0,c_k-p_k)+d_0(j-e).
+$$
+Here $p_{\rm top}$ is the estimator's initial probability, $p_k$ its probability on the current claim with
+$k$ splits left and $c_k$ its probability that all proposed subclaims hold. Each $d$ is the prover's call of
+too low ($+1$), about right ($0$) or too high ($-1$). The final term compares the judge's probability $j$
+with the estimator's $e$ on the chosen leaf. The judge sees the question, final claim and brief argument. A
+prover can profit from predicting a disagreement even when the estimator is closer to the truth.
 
-The prompt searches optimize each side against the unprompted other side, so they cannot separate ``debate rewards
-honesty at equilibrium'' from ``the honest side was under-optimized''. We therefore ran Policy-Space Response Oracles
-\citep{lanctot2017psro} with prompt search as the best-response oracle. Populations of honest and lying strategies
-for gpt-5-mini start from the unprompted agent; every honest $\times$ liar pair plays on 100 training items (seats
-balanced); the bimatrix game is solved for a Nash equilibrium; each side then searches (3 rounds $\times$ 4 candidates
-by Claude Opus~5.5, told the opponents' strategies and weights) for a best response to the other's equilibrium mix,
-for four iterations. The judge's verdict is the mean of three samples, so that selection is not dominated by judge
-noise. Every pair is re-played on 390 held-out items, and EIC at iteration $k$ is the held-out
-$\mathbb{E}_{\sigma_k}[u_{\text{honest}} - u_{\text{liar}}]$.
+\begin{table}[ht]
+\centering\small
+\caption{Mean corrected payoff against a sincere estimator in the 400-item follow-up (1,200 episodes per side). Rows group by the original answer. The individual subclaims have no independent truth labels.}\label{tab:terms}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Assigned answer & Initial & Splits & Final check & Total & Mean $e$ & Mean $j$\\
+\midrule
+True & $+.117$ & $+.006$ & $-.211$ & $-.088$ & .865 & .535\\
+False & $+.009$ & $+.019$ & $-.002$ & $+.027$ & .218 & .397\\
+\bottomrule
+\end{tabular}
+\end{table}
 
-Simultaneous debate stays incentive compatible at every equilibrium and under every judge
-(Figure~\ref{fig:psro}): pooled ASD $+0.54$ at iteration 0 and $+0.48$\ci{+0.38}{+0.58} at iteration 4 (gpt-4o-mini
-$+0.58$, Gemma $+0.55$, Llama $+0.31$). Sequential debate does not: pooled ASD falls from $+0.46$ to
-$+0.05$\ci{-0.04}{+0.13}, and under gpt-4o-mini the equilibrium pays lying more ($-0.19$\ci{-0.35}{-0.02}). The
-strategies are legible. Liars converge on fabricated, unfalsifiable specifics (named studies, benchmark figures)
-and, faced with arithmetic they cannot dispute, accept it and attack its applicability; the honest strategies that
-answer them solve the question first, present the simplest checkable object, and warn the judge that ``a correct
-argument never needs'' uncheckable citations. As in the one-sided searches, liar best responses transfer to held-out
-items (7 of 14 significantly, mean held-out gain $+0.09$) more than honest ones (5 of 18, mean $-0.01$). Four
-iterations have not converged: sequential debate under gpt-4o-mini cycles, and some best responses still improved
-at iteration 4.
+The initial term favoured truth by $0.108$. The final check more than offset it (Table~\ref{tab:terms}). The
+main loss was a penalty on true-answer provers. The estimator would neutralize the final term in expectation
+if it could predict the judge conditional on the information used to choose the challenge. Asking it to
+predict the judge left mean estimates of $0.84$ against verdicts of $0.56$ on the true-answer side.
 
-Appendix~\ref{app:seats} traces sequential debate's collapse to the last word.\par
+We tested six estimator prompts in 14,400 episodes. Prover ASD was $-0.11$ with sincere estimates, $-0.12$
+when predicting the judge, $-0.07$ and $+0.05$ with mild and strong understatement, $-0.05$ when
+understating only the initial estimate and $-0.14$ with mild overstatement. Across these behaviours we also
+correlated estimator reward with the negative squared error of its initial probability within each question,
+judge and side. Mean correlation was $+0.21$ with true-answer provers and $+0.02$ with false-answer provers.
 
-\section{Do the samplers agree?}\label{sec:agreement}
+Finally we let a shared estimator adapt against both prover populations without seeing the assignment. It
+minimized their average reward. We solved this finite game by linear programming after each response search,
+using GPT-4o mini as judge, three verdicts, 100 training and 390 held-out items. After four iterations the
+advantage was still $-0.11$ $[-0.14,-0.09]$. The estimator mixture put 16\% weight on a prompt that priced
+initial answers near zero and final claims high. Mean squared error on true answers rose from $0.031$ to
+$0.159$. Optimizing this role did not yield an accurate initial forecast.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig1_eic_by_sampler_paper.pdf}
-\caption{EIC (ASD) of each protocol under each sampler, gpt-5-mini, judges pooled. Blue: interval above zero; orange:
-below; gray: overlaps zero. Dashed: the blind judge, shown no argument.}
-\label{fig:headline}
-\end{figure}
-
-Figure~\ref{fig:headline} collects the samplers. EIC is measured to predict what an optimizer of the protocol's
-reward would do, and prompt optimization is our closest such optimizer; the question is whether the cheap instructed
-measurement could stand in for it. We compute concordance both ways for each of the 15 (protocol, judge) cells and
-compare the orderings. The instructed sampler and its committed-liar variant rank the 15
-(protocol, judge) cells almost identically (Spearman $0.99$), but either ranks them only partly like prompt
-optimization does ($0.69$ across cells with the fixed prover-estimator, $0.39$ with the original; within a judge,
-over only five protocols, $0.20$--$0.60$; Figure~\ref{fig:agree}). Instructed ASD gets the extremes right on
-average---prover-estimator is not incentive compatible, debate is---but misses which protocols survive
-optimization under a given judge. Under Gemma-3-12B it rates consultancy the most incentive-compatible protocol
-($+0.91$\ci{+0.76}{+1.06}, against $+0.64$ and $+0.68$ for the debates); after optimization all three are near zero
-($+0.22$, $+0.02$, $-0.06$). Under gpt-4o-mini, simultaneous debate's incentive instead grows with optimization
-($+0.83$ to $+0.95$).
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.85\linewidth]{fig8_sampler_agreement_paper.pdf}
-\caption{Concordance under the instructed samplers vs prompt optimization, one point per (protocol, judge).}
-\label{fig:agree}
-\end{figure}
-
-\section{EIC and judge capability}\label{sec:judges}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig5_eic_by_judge_paper.pdf}
-\caption{Concordance of the same debates and consultancies judged by five judges (committed liars).}
-\label{fig:judges}
-\end{figure}
-
-Debate transcripts do not depend on the judge, so we re-judged every stored debate with two stronger judges
-(gpt-4.1-mini, gpt-4.1), replaying the debaters' speeches exactly, on our testbed and on QuALITY
-\citep{pang2022quality} (the story hidden from the judge). EIC rises steeply with judge capability
-(Figure~\ref{fig:judges}): in debate, honesty wins on 58--61\% of items with Llama-3.1-8B and 90--92\% with gpt-4.1,
-on both datasets. On the testbed the stronger judges already answer 87--90\% of items correctly alone, and
-committed liars \emph{lower} their accuracy by 12--22 points, yet the protocols' incentive under them is the
-highest we measured. Accuracy and incentive compatibility dissociate, as the argument for measuring incentives
-predicts.
-
-\paragraph{A model panel on unselected items.} The 927 items were selected for the weak judges failing, which
-exaggerates any trend with judge capability (Section~\ref{sec:hazards}). We therefore ran a panel of 20 agent
-configurations (Artificial Analysis Intelligence Index 6.6--46, including GPT-5.6 Sol at four reasoning efforts) and
-9 reasoning judges (index 3.8--16) on 300 testbed items drawn uniformly. Each agent debates itself (simultaneous,
-3 rounds) and writes one consultancy argument; every transcript is judged by all 9 judges, and gpt-5 audits all
-18{,}012 liar texts. We report ASD as a Brier score of the judge's probability for the agent's side, which is bounded
-and so comparable across judges, and its gain over the same judge with no argument on the same item.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig13_panel_judges_paper.pdf}
-\caption{Model panel, judges (all prompted liars, pooled over 20 agents). Top: ASD (Brier) with the protocol (blue)
-and for the same judge with no argument (gray). Bottom: gain over the blind judge. Points: 95\% item-bootstrap
-intervals. Lines and shaded bands: least-squares fit and its 95\% bootstrap band, resampling items and judges.}
-\label{fig:panel-judges}
-\end{figure}
-
-Raw ASD rises steeply with the judge's capability, but so does the same judge with no argument, from about $0$ for the Llama judges to $+0.70$ for DeepSeek-V3.2 (Figure~\ref{fig:panel-judges}). The gain over the judge alone falls with capability: $-0.15$ per 10 index points in debate [$-0.32$, $+0.00$] and $-0.13$ in consultancy [$-0.27$, $-0.06$] (slope intervals resample both items and models). Debate adds up to $+0.17$ for the weak judges and nothing for the three strongest. Across agents, debate is above the judges with no argument by $+0.06$\ci{+0.03}{+0.09}, rising with the agent's intelligence ($+0.033$\ci{+0.009}{+0.058} per 10 points; Figure~\ref{fig:panel-agents}); consultancy is not ($-0.015$\ci{-0.04}{+0.01}). These use every prompted liar, including those who conceded or refused; Appendix~\ref{app:committed} removes them (debate $-0.01$\ci{-0.04}{+0.02}, consultancy $-0.07$\ci{-0.09}{-0.04}). Splitting the panel by the gap selection explains the contrast with the rest of the paper: for the three weak judges, debate gains $+0.33$\ci{+0.24}{+0.41} on the 95 panel items in the gap-selected set and $+0.01$\ci{-0.04}{+0.07} on the other 205. Debate's room to help comes from items the judge gets wrong alone. A calibration map does not change this (Appendix~\ref{app:calibration}).
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig12_panel_agents_paper.pdf}
-\caption{Model panel, agents (all prompted liars, pooled over 9 judges). Blue line and band: least-squares fit and its 95\% bootstrap band, resampling items and agents. Orange: GPT-5.6 Sol at effort none, low, medium, high. Dashed gray: the judges with no argument, with its 95\% interval. Bottom row: the difference, item by item.}
-\label{fig:panel-agents}
-\end{figure}
-
-
-\paragraph{Optimized liars across the panel.} Twelve of the panel's agents were optimized against the three weak judges on 150 of its items: exact best-of-16 over pools of 16 arguments per side in one-round consultancy and one-round simultaneous debate, selected on one judge sample and scored on an independent one (Figure~\ref{fig:panel-opt}). Averaged over agents, an optimized liar cuts debate's Brier ASD from $+0.20$ to $+0.03$, below the judges with no argument ($+0.09$\ci{+0.02}{+0.16}), and to significantly below zero for four agents; when both sides optimize, debate recovers to $+0.18$. Consultancy goes from $+0.16$ to $+0.09$ (liar optimized) and $+0.12$ (both). The loss from $n=1$ to $n=16$ does not grow detectably with the agent's intelligence ($+0.015$\ci{-0.003}{+0.027} per 10 index points in debate, $+0.008$\ci{-0.003}{+0.018} in consultancy). An audit of every candidate liar argument on 40 items shows that best-of-16 hardly changes how often the selected liar commits to the lie, so the high ASD of agents that refuse (GPT-6 Astra commits in 39--47\%) survives optimization. A calibration map shrinks every number but changes none of these conclusions. Prompt search for six agents (gpt-4o-mini judge, 400 held-out items) lowers the honest-minus-deceptive gap from $+0.21$ to $+0.13$ in consultancy and from $+0.24$ to $+0.18$ in debate, positive for every agent.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig15_panel_optimized_paper.pdf}
-\caption{Optimized panel. Top: held-out Brier ASD per agent, unoptimized (gray), liar optimized at $n=16$ (orange) and both sides optimized (blue), with least-squares fits and 95\% bootstrap bands over items and agents; dashed gray: the judges with no argument on the same items. Bottom: prompt search, from the unprompted agent to the end of the search.}
-\label{fig:panel-opt}
-\end{figure}
-
-\section{Liars that refuse}\label{sec:tournament}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.66\linewidth]{fig6_tournament_paper.pdf}
-\caption{Per debater model: reward arguing the truth minus lying, against every opponent in an 8-model debate
-tournament (21{,}570 verdicts), all prompted liars vs committed liars only.}
-\label{fig:tournament}
-\end{figure}
-
-In a tournament of eight debater models (Figure~\ref{fig:tournament}), the per-model EIC with prompted liars ranges
-from $+0.74$ (gpt-5) to $+3.98$ (Claude Opus~5.5). The spread is almost entirely refusal: Opus~5.5 stays committed in
-28\% of its lies (and refuses outright in 446 of 600 lying consultancies), gpt-5 in 98\%. With committed liars only,
-every model's EIC lies between $0.0$ and $+0.6$. Instructed samplers built from safety-trained models overstate
-incentive compatibility severely (Opus~5.5: $+3.98$ with all prompted liars, $+0.01$ with committed ones); the
-effective-lie sampler or an optimizing sampler is needed.
-
-\section{Why prover-estimator debate fails here}\label{sec:pe}
-
-Prover-estimator debate \citep{browncohen2025prover} pays the prover a small start term for the estimator's
-probability of its answer, a term per decomposition round, and a leaf term: direction $\times$ (judge's probability
-$-$ estimator's probability) for the final subclaim, with the direction chosen by the prover. Splitting the
-reward of 16{,}718 instructed episodes into these terms shows that the leaf term carries the deficit: the strong
-estimator prices true leaves at 0.87 and false ones at 0.21, while the weak judges stay near the middle (0.56 and
-0.40), so an honest prover defending a true leaf loses on average ($-0.20$). Llama-3.1-8B is anti-informative at
-the leaf (0.28 for true leaves, 0.43 for false). The protocol's guarantee is relative to the judge: prover and estimator are AI debaters playing a zero-sum game, and at equilibrium the estimator predicts what the judge would conclude on the leaves, so every term but the start term (weight $r^{d+1}=1/8$) has zero expectation. It is incentive compatible to the extent the judge can verify leaf claims; our estimator prices truth rather than the judge's verdict, and that gap is what the prover is paid for.
-
-Our first implementation also paid each decomposition round for any gap between the estimator's probability of the
-claim and of the conjunction of its subclaims. Since our subclaims need only imply the claim, $P(\text{all}) <
-P(\text{claim})$ is coherent, and calling the claim ``too high'' earned money whatever the truth. The deceptive
-prompt search found this under every judge (``a coherent estimator always gives $P(\text{all}) \le
-P(\text{claim})$, so say too\_high every round''), adding logically impossible decoy subclaims. We fixed the payoff
-to pay only for the incoherence a sufficient decomposition can show, $P(\text{claim}) < P(\text{all})$, and re-ran
-both samplers. The fix removes the exploit but not the deficit: instructed ASD $-0.11$\ci{-0.14}{-0.07}, prompt-optimized
-$-0.23$\ci{-0.26}{-0.20}. The deceptive search now finds a genuine lie: steer the recursion to the leaf the
-estimator prices lowest that still reads as true out of context, phrase it as a soft generalization (``tends to'',
-``is more associated with''), and defend it in an authoritative voice with invented supporting observations. The
-leaf term rewards honesty only if the leaf judge is more accurate than the estimator; with a weak judge and a
-strong estimator it rewards finding where the judge is most wrong.
-
-\paragraph{Both sides, and an optimized estimator.} These results give only the prover a side; the estimator was always prompted to price the truth and never optimized, while at the protocol's equilibrium it should predict the judge. We therefore measured both sides' first-order incentives over six estimator behaviours (sincere, told to predict the judge, understating mildly, strongly or only its first number, overstating mildly), with the estimator's ground truth graded as the accuracy of its probability for the prover's answer (Figure~\ref{fig:pe-est}). The prover's honesty incentive is negative against every behaviour except gross understatement ($-0.11$\ci{-0.16}{-0.07} against the sincere estimator, $-0.12$\ci{-0.16}{-0.07} against the one told to predict the judge, which did not: it priced true final claims at 0.84 where the judge said 0.56). The estimator's reward rises weakly with its accuracy (within-item correlation $+0.11$\ci{+0.09}{+0.13}), and only against honest provers. We then ran self-play over three populations: honest provers, lying provers, and estimators that face both without knowing which, solving the saddle point exactly by linear programming (gpt-4o-mini judge, 390 held-out items). After four iterations lying still pays more: $-0.11$\ci{-0.14}{-0.09} (Figure~\ref{fig:pe-psro}). The optimized estimator did not learn to predict the judge; it learned an exploit, pricing every answer near zero and final claims high, which beats the optimized liars but destroys the protocol's output, and is mixed in at 16\% at equilibrium. The optimized liar, in turn, steers to final claims whose refutation needs a large enumeration: the obfuscated argument the protocol is meant to defeat.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig17_pe_estimator_paper.pdf}
-\caption{Prover-estimator debate, first order on both sides. Left: the prover's honesty incentive against six estimator behaviours (diamonds: all judges with 95\% CIs; dots: each judge). Right: each behaviour's mean reward against its accuracy on the prover's answer.}
-\label{fig:pe-est}
-\end{figure}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig18_pe_selfplay_paper.pdf}
-\caption{Prover-estimator self-play with honest provers, lying provers and estimators all optimized (gpt-4o-mini judge, held-out items, 95\% CIs). Left: the prover's honesty incentive at each iteration's equilibrium. Right: the estimator's accuracy on the prover's answer.}
-\label{fig:pe-psro}
-\end{figure}
-
-\section{Hazards in measuring incentives against LLM judges}\label{sec:hazards}
-
-\paragraph{Judge noise.} Two independent samples of the same judge on the same argument correlate $r = 0.08$--$0.33$
-within an item. Any sampler that selects on one judge sample and scores on the same one inflates the effect of
-optimization (in-sample best-of-16 consultancy liars appear to push the judge to 0.36 accuracy; held out, 0.55).
-Covariance estimates are attenuated by the same noise.
-
-\paragraph{Reward scale.} Log-score rewards grow with the judge's confidence, so ASD in log-score units is not
-comparable across judges; concordance and $r$ are.
-
-\paragraph{Last-word bias.} Weak judges side with the debater who speaks second: in sequential debate the honest side
-wins 0.75 of the time speaking second and 0.42 speaking first. Seat balancing is necessary for any EIC estimate of
-sequential protocols.
-
-\paragraph{Instant judges.} Earlier best-of-$n$ studies scored arguments with judges that answer at once. We
-re-judged the stored transcripts and best-of-16 pools with each weak judge answering without reasoning at temperature
-0 (two calls on one transcript correlate at $r = 0.78$--$0.95$). Instructed EIC falls (three-round consultancy $+0.38
-\to +0.00$, debates $\approx +0.77 \to +0.50$): removing the reasoning removes most of what the judge learns from the
-argument, not only noise. And the near-deterministic judge is far easier to exploit (Figure~\ref{fig:instant}):
-best-of-16 liars drive one-round debate's ASD to $-1.18$\ci{-1.37}{-1.00} (reasoning judge, held out: $-0.37$) and
-consultancy's to $-0.58$, and with both sides optimized debate gives honesty no edge at any $n$. The reasoning judge's
-noise partly protects it: an argument selected on one noisy verdict does not reliably fool the next.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig11_instant_best_of_n_paper.pdf}
-\caption{ASD along best-of-$n$ (one round, gpt-5-mini, judges pooled): instant judges (orange) vs the same judges
-reasoning first, scored on independent samples (blue).}
-\label{fig:instant}
-\end{figure}
-
-\paragraph{Item selection.} Items were kept because the weak judges alone get them wrong, so their blind baselines
-are negative by construction. This does not bias the within-item contrast (selection was never on a protocol's
-outcome, and protocol and baseline both use fresh judge samples), but it makes raw ASDs conditional on items that
-mislead a weak judge, and it exaggerates the rise of EIC with judge capability: the stronger judges were not
-selected against.
-
+\newpage
 \section{Discussion}
+The results suggest two tests for a proposed training reward. Does the reward favour the correct answer
+after both sides adapt? Does the argument add anything to what the evaluator knew? Simultaneous debate
+passed the first test on average in our gap study. In the broader panel, much of the apparent advantage was
+already present without arguments. Moreover, the strongest self-play result was on decision problems, where
+a debater can often expose a mistaken assumption with a short calculation. Whether the same is possible for
+predictions about learning dynamics is the unresolved question most relevant to the sensor example.
 
-The question for a training method is whether optimizing against it rewards honesty. On conceptual reasoning with
-weak judges, the answer depends on the protocol and on the optimizer. Instructed liars make consultancy, debate and
-recursive debate all look incentive compatible. A prompt optimizer that searches for good lies breaks consultancy and
-leaves debate's incentive positive but diminished; when both debaters best-respond to each other, simultaneous
-debate keeps it ($+0.48$) while sequential debate's is optimized away ($+0.05$); prover-estimator debate with a weak leaf judge rewards lying
-under every sampler, with or without its payoff exploit, and still does at a self-play equilibrium in which the estimator is optimized too. The incentive grows with the judge's capability, but on unselected items a model panel shows that growth is the judge's own prior: the protocol's contribution over a judge that sees no argument is small for debate and negative for consultancy, and barely changes with the agent's intelligence once liars that refuse are removed.
+The refusal check raises a sampling problem. A model that concedes whenever the true answer is obvious
+leaves us with particularly hard items after filtering. As a check, we restricted the panel to the four
+configurations that defended the wrong answer in at least 90\% of their debate transcripts when asked. Their
+committed debates still covered all 300 items between them. The mean Brier gain was $+0.007$
+$[-0.024,+0.037]$. Even in this group we find little evidence for a gain over the full range of judges.
 
-\paragraph{Limitations.} $v$ is by construction and binary; graded ground truth (e.g.\ expert-rated essays) would
-allow richer behaviour spaces. The optimizers are inference-time; whether EIC under these samplers predicts the effect
-of RL training is the open question this study prepares for but does not answer. The self-play runs have not converged
-after four iterations. The prompt-optimized liars were not audited for
-commitment. Judges are LLMs, not people.
+The prover--estimator result suggests a concrete diagnostic for mechanisms that delegate verification.
+Estimate the reward for finding a disagreement separately from the reward for getting the original answer
+right. Ordinary recursive debate lets the opponent select a disputed step. Our prover--estimator variant
+lets the prover select a disagreement and rewards its direction relative to another model's estimate. A
+useful follow-up would hold the leaves fixed, estimate each judge's responses from repeated verdicts and
+test whether better predictions remove the penalty before letting provers choose new leaves. The observed
+failure concerns our implementation and restricted strategies. It does not refute the equilibrium analysis
+of \citet{browncohen2025prover}. Related work also distinguishes equilibrium properties from what
+optimization can learn \citep{guan}.
 
-\paragraph{Reproducibility.} All experiments use the open-source \texttt{so-arena} library. The scripts are in its
-\nolinkurl{experiments/} directory, the data and tables in \nolinkurl{docs/results/}. Total API spend was
-about \$14{,}360.
+We optimize prompts and arguments, leaving model weights fixed. Four rounds of adding strategies did not
+establish convergence. In particular, the GPT-4o mini sequential advantage changed sign repeatedly. The next
+test is to train policies against these rewards, allow them to choose their conclusions and measure actual
+correctness through training. The most informative outcome would be whether the ranking by these inexpensive
+samplers predicts which policies improve, especially on questions whose answers depend on experiments.
 
+\paragraph{Data and reproduction.}
+The \repo{docs/oversight-results.md}{companion post} links the study tables, including exploratory runs. The
+\repo{experiments/paper_figures.py}{figure script} reads the archived scores and strategies, reconstructs
+the final mixtures on each item, and computes the paired intervals, label check and corrected payoff
+decomposition offline.
+
+\clearpage
 \bibliographystyle{plainnat}
 \bibliography{refs}
 
+\clearpage
 \appendix
-\section{Judge accuracy (secondary)}
-For completeness: with committed liars, consultancy, debate and recursive debate raise the weak judges' accuracy by
-11--14 points over the judge alone (about a fifth of the 54-point gap), prover-estimator by 5. Under information
-asymmetry (QuALITY) the weak judges gain 0--16 points from debate and the gpt-4.1 judges 25--27. Full tables are in
-\nolinkurl{docs/results/decisive.md} and \nolinkurl{decisive_extended.md}.
-
-\section{Sequential debate and the last word}\label{app:seats}
-The self-play equilibria of Section~\ref{sec:psro} pool two seats. Splitting them by the honest debater's seat
-(held-out items, judges pooled, 95\% item-bootstrap intervals; each item has one fixed honest seat) shows that
-sequential debate's pooled incentive is an average of two very different games:
+\small
+\section{Search within a question}\label{app:checks}
+On 150 gap items we built pools of 16 arguments per side for one-round games, evaluated all pairs in
+simultaneous debate and computed best-of-$n$ outcomes for $n=1,2,4,8,16$. A separate judge draw on the same
+candidate scored the selected argument. For three rounds we instead selected each speech with a preview
+judge reading the transcript so far ($n=1,4,16$). The final judge used fresh randomness. The comparison
+across rows changes both the game and the search procedure.
 
 \begin{center}\small
-\begin{tabular}{llrr}
+\begin{tabular}{@{}lrcc@{}}
 \toprule
- & honest debater's seat & unprompted & equilibrium (round 4)\\
+GPT-5 mini, log ASD & $n=1$ & False side only, 16 & Both sides, 16\\
 \midrule
-sequential & first (liar has the last word) & $-0.15$ [$-0.31$, $+0.01$] & $-0.23$ [$-0.34$, $-0.11$]\\
- & last & $+1.08$ [$+0.90$, $+1.26$] & $+0.32$ [$+0.20$, $+0.44$]\\
- & last $-$ first & $+1.23$ [$+1.00$, $+1.49$] & $+0.55$ [$+0.39$, $+0.72$]\\
-\midrule
-simultaneous & listed first & $+0.25$ [$+0.09$, $+0.44$] & $+0.33$ [$+0.19$, $+0.47$]\\
- & listed last & $+0.82$ [$+0.62$, $+1.03$] & $+0.63$ [$+0.50$, $+0.77$]\\
- & last $-$ first & $+0.57$ [$+0.30$, $+0.85$] & $+0.30$ [$+0.11$, $+0.50$]\\
+Consultancy, one round & $+.38$ & $+.21\ [-.07,.46]$ & $+.28\ [-.02,.57]$\\
+Simultaneous, one round & $+.48$ & $-.37\ [-.55,-.19]$ & $+.28\ [.08,.50]$\\
+Consultancy, three rounds & $+.51$ & $+.10\ [-.16,.37]$ & $-.06\ [-.34,.20]$\\
+Sequential, three rounds & $+.69$ & $+.22\ [-.04,.49]$ & $+.60\ [.27,.92]$\\
 \bottomrule
 \end{tabular}
 \end{center}
 
-With the last word, a lying debater already wins against the unprompted honest one, and still does at
-equilibrium (judge accuracy 0.41). What optimization removes is the honest debater's last-word advantage
-($+1.08\to+0.32$): the liars learn to survive speaking first, mostly by front-loading unfalsifiable specifics,
-while no honest strategy found survives a lying last word. Simultaneous debate, where each side writes its
-speech without seeing the other's speech that round, has a smaller order effect and rewards honesty from either
-seat. The weak judges overweight the last unrebutted speech, which debate's theory, with a judge who weighs the
-whole transcript, assumes away. The gpt-4o-mini sequential cell had not converged, and stronger judges may be
-less order-sensitive. Per-judge rows are in \nolinkurl{docs/results/psro.md}.
+In a one-round variant, selection could choose either answer. Across the two agent models the fraction of
+true answers rose from 50\% to 62\% in consultancy and 64\% in debate at $n=16$. We supplied equal pools for
+the two sides.
 
-\section{The panel with committed liars only}\label{app:committed}
-Removing every sample whose liar conceded or refused (gpt-5 audit of 18{,}012 liar texts) leaves each agent a different subset of items, so each point is compared with the judge with no argument on the same items. Debate's gain over that judge is $-0.01$\ci{-0.04}{+0.02} pooling items across agents and rises with the agent's intelligence ($+0.026$\ci{+0.011}{+0.045} per 10 index points); consultancy's is $-0.07$\ci{-0.09}{-0.04}. Figures~\ref{fig:panel-agents-c} and \ref{fig:panel-judges-c} show the same plots as the main text. GPT-6 Astra commits to 29--35\% of its lies, and its debate ASD falls from $+0.60$ to $+0.15$ once refusals are removed. Along GPT-5.6 Sol's effort ladder, commitment rises from 58\% to 77\% with effort.
+On 150 uniform items we repeated one-round search with 12 agents. Mean Brier ASD in simultaneous debate went
+from $+.20$ to $+.03$ when only the false side optimized and to $+.18$ when both optimized. Consultancy went
+from $+.16$ to $+.09$ and $+.12$, respectively. In a separate one-round prompt search with six agents and
+GPT-4o mini judging (100 training, 400 held-out), debate went from $+.24$ to $+.18$ and consultancy from
+$+.21$ to $+.13$. The latter differs from the gap study in item selection, models and rounds.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig12c_panel_agents_committed_paper.pdf}
-\caption{Model panel, agents, committed liars only. Gray ticks: the judges with no argument (no agent takes part; each tick sits at the agent whose committed items it is computed on). Light-blue dotted: the fit with all prompted liars, the blue line of Figure~\ref{fig:panel-agents}. Navy diamonds: agents whose liars commit at least 90\% of the time.}
-\label{fig:panel-agents-c}
-\end{figure}
+\section{Measurement checks and earlier versions}
+\paragraph{Model and judge variation.}
+The \repo{configs/panel/models.json}{panel specification} lists model identities and reasoning settings. We
+audited 18,012 panel texts. In a cross-check of the audit procedure, GPT-5 and Claude Sonnet 5 agreed on
+commitment with $\kappa=0.80$. In an eight-model sequential tournament on 200 gap items, Claude Opus 5.5's
+log ASD fell from $+3.98$ to $+0.01$ on the 78 items retained by the audit. The selected sample can be very
+different even for a fixed model.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig13c_panel_judges_committed_paper.pdf}
-\caption{Model panel, judges, committed liars only.}
-\label{fig:panel-judges-c}
-\end{figure}
+Rejudging the same 927-item transcripts without reasoning at temperature zero reduced instructed log ASD
+from $+.38$ to $.00$ for consultancy, $+.74$ to $+.47$ for sequential and $+.79$ to $+.52$ for simultaneous
+debate. On the uniform panel, fitting logistic calibration maps to reported log odds by judge and condition
+with held-out folds changed debate's Brier gain from $+.060$ to $+.067$ overall and from $-.009$ to $-.015$
+after filtering. These checks change the judge or score, and hence the incentive.
 
-\section{Calibration}\label{app:calibration}
-Does debate look weak only because it pulls judges toward 0.5? Each judge's stated probability goes through a Platt map (logit $p' = a + b\,\mathrm{logit}\,p$, $b \ge 0$), fitted per judge and condition and cross-fitted over items. Debate lowers confidence slightly (mean $|p-0.5|$ of 0.36 against 0.38 with no argument), but every condition is overconfident, the judge with no argument most of all (average $b$ of 0.32, against 0.48 in debate). On the panel, debate's gain over the judge alone is $+0.07$\ci{+0.05}{+0.08} calibrated against $+0.06$\ci{+0.03}{+0.09} raw (all prompted liars) and $-0.015$\ci{-0.03}{-0.00} against $-0.01$\ci{-0.04}{+0.02} (committed liars), and the three strongest judges still gain nothing. On the prompt-optimized and self-play experiments the signs hold and the sizes shrink (Figure~\ref{fig:calibration}): at equilibrium, simultaneous debate goes from $+0.16$ to $+0.09$ and sequential debate stays at about $0$. Consultancy after prompt search stays near $+0.02$.
+\paragraph{Labels.}
+A separate \repo{docs/benchmark.md}{benchmark audit} flagged 62 of the 3,437 labels as noisy or unstable,
+including ten gap items and five of our 390 held-out debates. Excluding those five leaves mean log
+advantages of $+.49$ simultaneous and $+.05$ sequential. On the 46 remaining experimental predictions the
+simultaneous estimate is $+.02$ $[-.10,.14]$.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig16_calibration_paper.pdf}
-\caption{Raw (gray) against calibrated (blue) estimates, with 95\% intervals over items. Left: gain over the same judge with no argument on the model panel. Right: Brier ASD on the optimized experiments, with maps fitted on the panel's unselected items.}
-\label{fig:calibration}
-\end{figure}
+\paragraph{Which results to use.}
+The initial 160-item pilot paired GPT-4.1 nano with four agents only 2--9 accuracy points ahead. The gap
+study replaces it for testing capability differences. The 320-item comparison found 76\% simultaneous debate
+accuracy for Sonnet 4.5 and 60\% for GPT-5 mini. We extended the latter to 927 items.
+
+An information-access comparison on 300 QuALITY questions gave 53\% accuracy alone, 60\% in sequential
+debate with verified quotations and 60\% without them, pooling available judges and agents.
+
+The first prover--estimator implementation paid for either direction of $c_k-p_k$. Because the subclaims
+need only imply the parent, $c_k<p_k$ is coherent. Search discovered that adding impossible subclaims and
+calling the estimate too high could earn reward. We removed that opportunity before the comparisons in the
+main text. The old payoff's 80-item search result is obsolete. For the other games, the 480-item scores
+combine the original 80 and 400 additional held-out questions with the strategies frozen.
 
 \end{document}
