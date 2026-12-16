@@ -8,7 +8,7 @@ search is rerun, so the strategies, and the noise in choosing them, are those of
 precision of their held-out scores changes. The analysis (``decisive_eic.py``) pools both held-out sets.
 
 Prover-estimator is left out by default: its strategies exploit a flaw in our implementation of the payoff
-(docs/oversight-results.md, "Why prover-estimator debate fails here"), so scoring them more precisely has little value.
+(docs/results/log.md, "Why prover-estimator debate fails here"), so scoring them more precisely has little value.
 
 Outputs ``<run>/eic_po_rescore/<judge>/<protocol>.json``: ``{"items": [...], "heldout": {arm: {id: [records]}}}``.
 

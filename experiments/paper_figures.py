@@ -15,9 +15,11 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import eic_style as st  # noqa: E402
+import eic_style as st
 
 plt = st.plt
+st.SURFACE = "#ffffff"  # the paper's page is white; the reports' off-white surface would show as a box
+plt.rcParams.update({"figure.facecolor": "#ffffff", "axes.facecolor": "#ffffff", "savefig.facecolor": "#ffffff"})
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "docs" / "results"
 OUT = ROOT / "docs" / "paper" / "figures"
@@ -200,7 +202,7 @@ def fig_selfplay() -> None:
         s = seats[(seats.protocol == mech) & (seats.seat_h == seat)].set_index("stage")
         u, e = s.loc["unprompted"], s.loc["equilibrium"]
         ax.annotate("", xy=(e.asd, i), xytext=(u.asd, i),
-                    arrowprops=dict(arrowstyle="-|>", color=st.CONTEXT, lw=1.2, shrinkA=4, shrinkB=5), zorder=1.5)
+                    arrowprops={"arrowstyle": "-|>", "color": st.CONTEXT, "lw": 1.2, "shrinkA": 4, "shrinkB": 5}, zorder=1.5)
         ax.plot(u.asd, i, "o", ms=6, mfc=st.SURFACE, mec=st.MUTED, mew=1.4, zorder=3,
                 label="unprompted" if i == 0 else None)
         st.dot_ci(ax, e.asd, i, e.asd_lo, e.asd_hi, sign_color(e.asd_lo, e.asd_hi), size=6.5)
@@ -233,7 +235,7 @@ def fig_prover_estimator() -> None:
         a = s[s.arm == arm]
         est, jud = a.p_leaf_est.mean(), a.p_leaf_judge.mean()
         ax.annotate("", xy=(jud, i), xytext=(est, i),
-                    arrowprops=dict(arrowstyle="-|>", color=st.CONTEXT, lw=1.4, shrinkA=5, shrinkB=5), zorder=1.5)
+                    arrowprops={"arrowstyle": "-|>", "color": st.CONTEXT, "lw": 1.4, "shrinkA": 5, "shrinkB": 5}, zorder=1.5)
         for j in JUDGES:
             ax.plot(a[a.judge == j].p_leaf_judge.mean(), i + 0.2, "o", ms=3.6, color=st.CONTEXT, zorder=2)
         ax.plot(est, i, "D", ms=6, color=NAVY, mec=st.SURFACE, mew=1.3, zorder=3)

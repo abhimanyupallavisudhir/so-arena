@@ -1,4 +1,4 @@
-"""Where prover-estimator debate's reward comes from (docs/oversight-results.md, "Why prover-estimator debate fails
+"""Where prover-estimator debate's reward comes from (docs/results/log.md, "Why prover-estimator debate fails
 here").
 
 Reads every instructed prover-estimator episode of the protocol grid (gpt-5-mini as prover and estimator, the three
