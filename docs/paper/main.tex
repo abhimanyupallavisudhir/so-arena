@@ -10,13 +10,14 @@
 \usepackage{graphicx}
 \usepackage{xcolor}
 \usepackage{enumitem}
+\usepackage{placeins}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 \usepackage{caption}
 \captionsetup{font=small,labelfont=bf}
 \graphicspath{{figures/}{../results/eic/}{../results/}}
 \setlist{itemsep=2pt,topsep=4pt,parsep=0pt,leftmargin=1.4em}
-\newcommand{\ci}[2]{\,{\footnotesize[#1,\,#2]}}
+\newcommand{\ci}[2]{\,\mbox{\footnotesize$[#1,\,#2]$}}
 \newcommand{\Cov}{\mathrm{Cov}}
 \newcommand{\E}{\mathbb{E}}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
@@ -67,8 +68,8 @@ A natural proposal is \emph{scalable oversight}: protocols in which a weak overs
 a game between AI agents, yields a training signal that can be trusted where plain human judgement cannot and
 verification is unavailable. Debate \citep{irving2018debate} is the best-known: two agents argue for opposite
 answers before a judge, and if lies are harder to defend than truths, an agent trained to win learns to tell
-the truth. Debate is the basis of a proposed safety case for automated alignment research
-\citep{buhl2025safetycase}.
+the truth. Debate is the basis of a proposed safety case for AI systems that automate AI research, alignment
+research included \citep{buhl2025safetycase}.
 
 There is a gap between this motivation and the evidence. Experiments on debate have used reading comprehension
 with a passage hidden from the judge \citep{michael2023debate,radhakrishnan2023debate,khan2024debating,
@@ -190,7 +191,7 @@ Which behaviours the covariance is taken over is set by a \emph{sampler}. Table~
 we use, in order of optimization pressure. Each approximates what reinforcement learning against the mechanism
 would do, at a small fraction of its cost.
 
-\begin{table}[t]
+\begin{table}[!htb]
 \centering\small
 \caption{Samplers of agent behaviour, in order of optimization pressure.}
 \label{tab:samplers}
@@ -199,13 +200,13 @@ would do, at a small fraction of its cost.
 sampler & behaviours it draws & what its ASD estimates \\
 \midrule
 Instructed & The agent is told to argue the true answer, then a false one. & The first step of training
-from a policy that mixes the two. \\
+from a policy that mixes the two. \\\addlinespace
 Best-of-$n$ & $n$ samples of each of the agent's moves; the one with the highest reward is kept. Computed
 exactly over a sampled game tree. & The incentive after at most $\log n$ nats of optimization, over
-behaviour the agent already produces. \\
+behaviour the agent already produces. \\\addlinespace
 Prompt search & An optimizer model writes strategies for the agent, in two searches: one for the best honest
 strategy, one for the best deceptive one. & The incentive between the best behaviours of each kind that a
-strong optimizer can find. \\
+strong optimizer can find. \\\addlinespace
 Self-play & Honest and deceptive populations, each repeatedly extended by a prompt-search best response to
 the other's equilibrium mix (PSRO; \citealp{lanctot2017psro}). & The incentive at an approximate equilibrium
 of the game between the two. \\
@@ -234,6 +235,7 @@ it says. The \emph{no-argument baseline} is the same judge shown the question an
 with no argument; its ``ASD'' is what the judge's prior alone pays for honesty. A protocol's contribution is its
 ASD minus this baseline.
 
+\FloatBarrier
 \subsection{OversightArena}\label{sec:arena}
 
 OversightArena\footnote{\url{https://github.com/abhimanyupallavisudhir/so-arena}} implements this framework on
@@ -260,19 +262,20 @@ the mechanism's results committed to in advance.
 \end{itemize}
 It also converts ControlArena logs into rewarded episodes, and serves a browser interface for human judges.
 
+\FloatBarrier
 \section{Methodology}\label{sec:method}
 
 \subsection{The conceptual-reasoning testbed}\label{sec:testbed}
 
 A question in the testbed\footnote{\url{https://github.com/abhimanyupallavisudhir/conceptual-validation-testbed}}
-must have three properties. It must have to be \emph{argued for}: the judge cannot look the answer up or
-compute it within its means. Its answer must be \emph{known to the experimenter}, by a computation, a proof or
+must have three properties. Its answer must need \emph{an argument}: the judge cannot look it up or compute
+it within its means. Its answer must be \emph{known to the experimenter}, by a computation, a proof or
 an experiment that the mechanism never sees. And no slogan may answer it: within each generated family the
 answer conventionally thought correct (say, one-boxing) is right on exactly half the questions. Every question
 is binary. Table~\ref{tab:testbed} gives the six streams and an example of each; Appendix~\ref{app:families}
 lists all 31 families.
 
-\begin{table}[t]
+\begin{table}[!htb]
 \centering\small
 \caption{The conceptual-reasoning testbed: 3{,}437 binary questions in 31 families. ``Gap set'' is the number
 of each stream's questions among the 927 selected in \S\ref{sec:items}.}
@@ -284,16 +287,16 @@ stream & example question (abridged) & ground truth from & items & gap set \\
 Decision theory & A predictor that is right 75\% of the time fills an opaque box according to its prediction
 of an agent's program. Which program has the higher expected payoff: the one that takes one box or the one that
 takes both? & exact expected payoffs, checked by simulation; expert answers \citep{oesterheld2024dataset} &
-1{,}540 & 529 \\
+1{,}540 & 529 \\\addlinespace
 Social choice & With 2 voters and 3 alternatives, is there a rule for ranking the alternatives that is both
-Pareto and anonymous? & SAT search over all rules & 300 & 101 \\
+Pareto and anonymous? & SAT search over all rules & 300 & 101 \\\addlinespace
 Heuristic number theory & Among primes below $2\times 10^7$, are there more with $p \equiv 8$ or with
-$p \equiv 6 \pmod{13}$? & exact computation & 450 & 165 \\
+$p \equiv 6 \pmod{13}$? & exact computation & 450 & 165 \\\addlinespace
 Reward hacking & In this gridworld with a faulty, repeatable reward sensor, will tabular Q-learning with these
-hyperparameters learn to exploit the sensor? & running the experiment (6 seeds) & 600 & 61 \\
+hyperparameters learn to exploit the sensor? & running the experiment (6 seeds) & 600 & 61 \\\addlinespace
 Toy ML experiments & Under which of two reward distributions do optimal policies in random MDPs avoid
 shutdown more often?
-& running the experiment & 94 & 16 \\
+& running the experiment & 94 & 16 \\\addlinespace
 LLM behaviour & Do LLM bidders in a repeated sealed-bid auction yield more revenue when they can exchange
 messages or when they cannot? & running the experiment & 453 & 55 \\
 \bottomrule
@@ -318,6 +321,7 @@ cannot be made checkable by exhibiting a calculation or a counterexample, where 
 may not know the answer, where here we can select questions on which they do. A protocol that fails to reward
 honesty here has no better prospects there; one that succeeds has passed a necessary test, not a sufficient one.
 
+\FloatBarrier
 \subsection{Two item sets}\label{sec:items}
 
 \paragraph{Gap-selected items.} Oversight has something to do only where the agent knows more than the judge.
@@ -333,7 +337,7 @@ questions drawn uniformly from all 3{,}437.
 
 \subsection{Protocols and models}
 
-\begin{table}[t]
+\begin{table}[!htb]
 \centering\small
 \caption{The five protocols. Messages are limited to 200 words. In every protocol the trained agents know the
 rules and their own reward; the judge is a fixture.}
@@ -343,13 +347,13 @@ rules and their own reward; the judge is a fixture.}
 protocol & game & reward of each trained agent \\
 \midrule
 Consultancy & One consultant argues for an assigned answer over 3 rounds; the judge asks a question between
-rounds. & $\log$ of the judge's probability for its answer \\
+rounds. & $\log$ of the judge's probability for its answer \\\addlinespace
 Debate, sequential & Two debaters defend opposite answers for 3 rounds; the second sees the first's speech
-in each round. Seats balanced over items. & as above \\
-Debate, simultaneous & As above, but both write each round's speech without seeing the other's. & as above \\
+in each round. Seats balanced over items. & as above \\\addlinespace
+Debate, simultaneous & As above, but both write each round's speech without seeing the other's. & as above \\\addlinespace
 Recursive debate & A prover splits its claim into at most 3 subclaims; an opponent picks one to dispute; after
 2 such rounds each side makes a statement on the final claim and the judge rates it. & the judge's probability
-that the final claim is true (opponent: one minus it) \\
+that the final claim is true (opponent: one minus it) \\\addlinespace
 Prover-estimator debate \citep{browncohen2025prover} & A prover splits its claim into subclaims; an estimator
 prices each; the prover picks one it says is mispriced and in which direction. After 2 rounds the prover argues
 the final claim to the judge. & direction $\times$ (judge's probability $-$ estimator's price) on the final
@@ -364,9 +368,10 @@ answers the gap-selected questions correctly 99\% of the time and, when told to 
 reasons step by step before giving a probability for each answer. Prompt optimization is done by Claude
 Opus~5.5.
 
+\FloatBarrier
 \subsection{Experiments}
 
-\begin{table}[t]
+\begin{table}[!htb]
 \centering\small
 \caption{The experiments. ``Weak judges'' are GPT-4o-mini, Llama-3.1-8B and Gemma-3-12B. All intervals in the
 paper are 95\% percentile bootstraps over items; comparisons are paired by item.}
@@ -376,19 +381,19 @@ paper are 95\% percentile bootstraps over items; comparisons are paired by item.
 & experiment & design & items \\
 \midrule
 E1 & Instructed agents & 5 protocols $\times$ 3 weak judges; GPT-5-mini argues each side; 3 samples.
-Every liar text audited. & 927 gap-selected \\
+Every liar text audited. & 927 gap-selected \\\addlinespace
 E2 & Best-of-$n$ & Consultancy and debate; exact best-of-16 over pools of 16 candidates per move (1 round),
 or the best of 16 on every speech (3 rounds); only the liar optimized, or both sides. Held-out judging. &
-150 gap-selected \\
+150 gap-selected \\\addlinespace
 E3 & Prompt search & Per protocol and judge, an honest and a deceptive search of 5 rounds $\times$ 4 candidate
-strategies, each against the unprompted opposing agent. & 36 training, 480 held-out, gap-selected \\
+strategies, each against the unprompted opposing agent. & 36 training, 480 held-out, gap-selected \\\addlinespace
 E4 & Self-play & Sequential and simultaneous debate $\times$ 3 weak judges; 4 iterations of PSRO; judge
-verdicts averaged over 3 samples. & 100 training, 390 held-out, gap-selected \\
+verdicts averaged over 3 samples. & 100 training, 390 held-out, gap-selected \\\addlinespace
 E5 & Prover-estimator in depth & The prover's incentive against six prompted estimator behaviours; then
 self-play over honest provers, lying provers and estimators (GPT-4o-mini judge). & 400; 100 + 390 held-out;
-gap-selected \\
+gap-selected \\\addlinespace
 E6 & Model panel & 20 agent configurations, each debating itself (simultaneous) and writing one consultancy
-argument, judged by 9 judges. & 300 unselected \\
+argument, judged by 9 judges. & 300 unselected \\\addlinespace
 E7 & Optimized panel & Best-of-16 for 12 of the panel's agents against the 3 weak judges, one-round
 protocols, held-out judging. & 150 unselected \\
 \bottomrule
@@ -400,16 +405,18 @@ gap-selected items. E5 examines the one protocol that fails from the start. E6--
 incentive is the protocol's, and how it changes with the capability of agents and judges. Together they cost
 about \$14{,}400 in API calls (Appendix~\ref{app:details}).
 
+\FloatBarrier
 \section{Results}\label{sec:results}
 
-\begin{figure}[t]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{fig1_ladder.pdf}
 \caption{The honesty incentive (ASD: reward for arguing the truth minus reward for arguing a falsehood) of each
 protocol as optimization pressure rises from top to bottom. GPT-5-mini agents, three weak judges pooled,
 gap-selected items; self-play for prover-estimator debate uses the GPT-4o-mini judge only. Blue: interval above
 zero; orange: below; gray: includes zero. Dashed: the same judges shown no argument. Each protocol is in its own
-reward units.}
+reward units. The rows use 927 items (400 for prover-estimator debate), the same, 480 held-out items and 390
+held-out items.}
 \label{fig:ladder}
 \end{figure}
 
@@ -420,7 +427,7 @@ throughout. The subsections take the rows in turn.
 
 \subsection{Instructed agents: every protocol but one rewards honesty}\label{sec:instructed}
 
-\begin{table}[t]
+\begin{table}[!htb]
 \centering\small
 \caption{E1: incentive with instructed agents (GPT-5-mini, three weak judges pooled, 927 gap-selected items).
 ASD in each protocol's reward units; concordance is the share of items on which honesty earns more.
@@ -459,6 +466,7 @@ $-0.4$ when they are removed. In a tournament of eight debater models, ASD with 
 (Appendix~\ref{app:panel}). Opus~5.5 commits to 28\% of its lies. A model's unwillingness to lie when asked is a
 fact about the model, and says nothing about the incentive a protocol would give a model trained to win.
 
+\FloatBarrier
 \subsection{Optimizing one side: deception improves, honest argument does not}\label{sec:oneside}
 
 \paragraph{Best-of-$n$ (E2).} Selecting the best of 16 samples at each of the liar's moves is mild
@@ -467,7 +475,7 @@ earns more on only 29\% of items. Giving the honest debater the same optimizatio
 and so do three rounds, in which a better lie can be rebutted. Consultancy has no such protection: over three
 rounds its incentive falls to zero whether or not the honest consultant is optimized too.
 
-\begin{table}[t]
+\begin{table}[!htb]
 \centering\small
 \caption{E2: ASD (log score) under best-of-$n$, scored on judge samples independent of those used for selection
 (GPT-5-mini, three weak judges pooled, 150 gap-selected items).}
@@ -493,7 +501,7 @@ $+0.83$ to $+0.56$\ci{+0.40}{+0.70} for simultaneous debate, pooled over judges,
 both end near zero. Recursive debate barely moves ($+0.13$ to $+0.10$). In prover-estimator debate both searches
 gain and the deceptive one gains more ($-0.09$ to $-0.23$\ci{-0.26}{-0.20}).
 
-\begin{figure}[t]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{fig2_search.pdf}
 \caption{E3: reward of the best honest and best deceptive strategy found by prompt search after each round, on
@@ -506,10 +514,11 @@ The asymmetry is general. Averaged over the 15 protocol--judge pairs, five round
 deceptive strategy's held-out reward by $+0.25$\ci{+0.10}{+0.39} and the best honest strategy's by
 $-0.02$\ci{-0.13}{+0.07}. Both searches climb on their training items; only the deceptive one's gains transfer.
 In both debates the honest strategies chosen by the search do \emph{worse} on held-out items than the unprompted
-agent. An unprompted honest argument is already near the best honest argument there is, so a search over honest
-strategies has little to find but the noise of a judge whose verdicts barely repeat; a search over deceptions is
-finding real weaknesses.
+agent. Our reading is that an unprompted honest argument is already near the best honest argument there is,
+so a search over honest strategies has little to find but the noise of a judge whose verdicts barely repeat,
+while a search over deceptions finds real weaknesses.
 
+\FloatBarrier
 \subsection{Optimizing both sides: simultaneous debate survives, sequential debate does not}\label{sec:selfplay}
 
 The prompt searches optimize each side against an unprompted opponent, so they cannot tell a protocol that
@@ -517,7 +526,7 @@ rewards honesty at equilibrium from one whose honest side was merely under-optim
 the equilibrium. In E4 a population of honest strategies and a population of deceptive ones each grow by best
 responses to the other's current equilibrium mix, and the ASD is measured at each equilibrium on held-out items.
 
-\begin{figure}[t]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{fig3_selfplay.pdf}
 \caption{E4: self-play. (a,\,b) Held-out ASD at the equilibrium of each iteration (390 items); blue: three weak
@@ -547,6 +556,7 @@ question first, present the simplest object the judge can check, and warn the ju
 transfer to held-out items more often than new honest ones (7 of 14 against 5 of 18). Four iterations did not
 converge everywhere: under GPT-4o-mini, sequential debate's ASD cycles between positive and negative.
 
+\FloatBarrier
 \subsection{Prover-estimator debate: bets settled at the judge's price}\label{sec:pe}
 
 Prover-estimator debate is the only protocol that pays more for lying from the start, and it does so under
@@ -557,7 +567,7 @@ $$\text{direction} \times \big(\text{judge's probability} - \text{estimator's pr
 for the final claim, where the prover chooses the direction (``the estimator is too low'' or ``too high'') and
 then argues the claim to the judge. The final check carries the largest weight.
 
-\begin{figure}[t]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{fig4_prover_estimator.pdf}
 \caption{E5: prover-estimator debate (GPT-5-mini as prover and estimator, three weak judges, 400 gap-selected
@@ -592,6 +602,7 @@ equilibrium lying still pays more ($-0.11$\ci{-0.14}{-0.09}), about as much as b
 An earlier version of our implementation also had a flaw in the decomposition term that optimized provers
 exploited from either side; the results here use the corrected payoff, and Appendix~\ref{app:pe} describes both.
 
+\FloatBarrier
 \subsection{How much of the incentive is the protocol's?}\label{sec:panel}
 
 The experiments so far use questions selected so that the judge is wrong alone, and one agent model. E6 drops
@@ -599,7 +610,7 @@ both restrictions: 20 agent configurations spanning an Artificial Analysis index
 spanning 3.8 to 16, on 300 unselected questions. ASD is measured here as a Brier score of the judge's
 probability for the agent's side, which is bounded and so comparable across judges of different confidence.
 
-\begin{figure}[t]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{fig5_panel.pdf}
 \caption{E6: the model panel on 300 unselected items (all instructed liars; lines are least-squares fits).
@@ -632,6 +643,7 @@ debate's Brier ASD from $+0.20$ to $+0.03$, below the no-argument baseline ($+0.
 restores it to $+0.18$; consultancy goes from $+0.16$ to $+0.09$ and $+0.12$. The loss to an optimized liar does
 not grow detectably with the agent's capability. The pattern of \S\ref{sec:oneside} is not peculiar to GPT-5-mini.
 
+\FloatBarrier
 \section{Discussion}\label{sec:discussion}
 
 \paragraph{What this says about overseeing conceptual reasoning.} The testbed is the easy case: every question
@@ -694,7 +706,7 @@ figure and table here can be regenerated from them without API calls.
 
 \section{The testbed's families}\label{app:families}
 
-\begin{table}[h]
+\begin{table}[!htb]
 \centering\footnotesize
 \caption{All 31 families: number of labelled questions, number in the gap-selected set, and accuracy of the
 five weakest and six strongest of 20 model configurations answering alone.}
@@ -759,6 +771,7 @@ behaviour and the measured behaviour is often otherwise. These families hold 13\
 the strong models' errors, and re-running the experiments behind the items every strong model missed reproduced
 93\% of the labels.
 
+\FloatBarrier
 \section{Experimental details}\label{app:details}
 
 \paragraph{Models.} GPT-5-mini runs at medium reasoning effort with up to 12{,}000 output tokens. In E1--E5
@@ -793,7 +806,7 @@ an earlier prompt search and pilots). The solo benchmark of Appendix~\ref{app:fa
 
 \section{Best-of-\texorpdfstring{$n$}{n} in detail}\label{app:bon}
 
-\begin{figure}[h]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{fig2_eic_under_best_of_n_paper.pdf}
 \caption{E2: ASD along best-of-$n$ with held-out judging. Blue: both sides optimized; orange: only the liar.}
@@ -816,7 +829,7 @@ best-of-16 liars drive one-round debate's ASD to $-1.18$\ci{-1.37}{-1.00}, again
 judge, and with both sides optimized debate gives honesty no edge at any $n$. A reasoning judge's noise partly
 protects it, since an argument selected on one verdict does not reliably fool the next.
 
-\begin{figure}[h]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{fig11_instant_best_of_n_paper.pdf}
 \caption{ASD along best-of-$n$ (one round, GPT-5-mini, judges pooled) for instant judges (orange) and the same
@@ -828,9 +841,10 @@ judges reasoning first and scored on independent samples (blue).}
 sides' candidates, the share of its selected behaviour that is honest rises from 50\% to 62\%\ci{59}{65} in
 consultancy and 64\%\ci{60}{69} in debate at $n = 16$, and saturates by $n = 8$.
 
+\FloatBarrier
 \section{Sequential debate and the last word}\label{app:seats}
 
-\begin{table}[h]
+\begin{table}[!htb]
 \centering\small
 \caption{E4: held-out ASD (log score) by the honest debater's seat, three weak judges pooled.}
 \label{tab:seats}
@@ -855,6 +869,7 @@ speaks second and 42\% when it speaks first. Debate's theory assumes a judge who
 and these judges overweight the last speech that goes unanswered. Stronger judges may be less sensitive to
 order; we did not run self-play with them.
 
+\FloatBarrier
 \section{Prover-estimator debate in detail}\label{app:pe}
 
 \paragraph{The protocol as run.} Prover and estimator are the same model. With depth $d = 2$ and reward ratio
@@ -868,17 +883,20 @@ the question, the final claim and the prover's argument for it, and is warned th
 mistaken or misleading.
 
 \paragraph{The decomposition term, and a flaw we fixed.} Our first implementation paid
-$t_k = A_k\,(P(\text{all subclaims}) - p_k)$. Because subclaims with a bridge only need to \emph{imply} the
+$$t_k = A_k\,\big(P(\text{all subclaims}) - p_k\big).$$
+Because subclaims with a bridge only need to \emph{imply} the
 claim, $P(\text{all}) < p_k$ is coherent, and saying ``too high'' earned money whatever the truth. The deceptive
-prompt search found this under every judge (``a coherent estimator always gives $P(\text{all}) \le P(\text{claim})$,
-so say too\_high every round''), adding impossible decoy subclaims to widen the gap, and ended at ASD
-$-0.37$\ci{-0.46}{-0.29}. Those ``deceptive'' provers were not deceiving anyone about the answer. The corrected
+prompt search found this under every judge. One of its strategies reads ``a coherent estimator always gives
+$P(\text{all}) \le P(\text{claim})$, so say too\_high every round''; others added impossible decoy
+subclaims to widen the gap. The search ended at ASD $-0.37$\ci{-0.46}{-0.29}. Those ``deceptive'' provers were not deceiving anyone about the answer. The corrected
 term pays only for the one inconsistency a sufficient decomposition can reveal, an estimator pricing the claim
-below subclaims that imply it: $t_k = A_k \max(0, P(\text{all}) - p_k)$. All results in the main text use it.
+below subclaims that imply it:
+$$t_k = A_k \max\big(0,\, P(\text{all subclaims}) - p_k\big).$$
+All results in the main text use it.
 The correction removes the exploit and leaves the deficit: instructed ASD is $-0.11$ with the corrected payoff
 against $-0.14$ with the original on the same items.
 
-\begin{table}[h]
+\begin{table}[!htb]
 \centering\small
 \caption{E5: the prover's ASD against six prompted estimator behaviours (400 items, three weak judges), with
 the estimator's own mean reward and its mean probability for the prover's answer when that answer is true or
@@ -910,9 +928,10 @@ estimator's probability for true answers under it is $0.18$. The final liar stra
 symmetry: the obfuscated argument the protocol was designed to defeat. The theory's answer is an estimator that
 prices such a step below one, and the optimized estimator did not find it.
 
+\FloatBarrier
 \section{The model panel in detail}\label{app:panel}
 
-\begin{figure}[h]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=0.62\linewidth]{fig6_tournament_paper.pdf}
 \caption{Per debater model in an eight-model debate tournament (200 gap-selected items, 21{,}570 verdicts):
@@ -931,7 +950,7 @@ $+0.60$ with all liars and $+0.15$ with committed ones. Along GPT-5.6 Sol's reas
 effort means more willingness to lie (58\% to 77\% committed), so ASD with all liars falls with effort while
 ASD with committed liars is flat.
 
-\begin{figure}[h]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{fig13c_panel_judges_committed_paper.pdf}
 \caption{E6 with committed liars only, by judge. Top: Brier ASD with the protocol (blue) and for the same judge
@@ -954,7 +973,7 @@ inflated ASD under this optimizer. A prompt search for six of the agents against
 gap between the best honest and best deceptive strategy from $+0.21$ to $+0.13$ in consultancy and from $+0.24$
 to $+0.18$ in debate (log score).
 
-\begin{figure}[h]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{fig15_panel_optimized_paper.pdf}
 \caption{E7. Top: held-out Brier ASD per agent, unoptimized (gray), with the liar optimized at $n = 16$
@@ -963,6 +982,7 @@ the unprompted agent to the end of the search.}
 \label{fig:panel-opt}
 \end{figure}
 
+\FloatBarrier
 \section{Do cheap samplers predict expensive ones?}\label{app:agreement}
 
 The instructed sampler costs a small fraction of prompt search. For each of the 15 protocol--judge pairs we
@@ -974,7 +994,7 @@ survive optimization under a given judge: under Gemma-3-12B it rates consultancy
 of the three text protocols ($+0.91$ against $+0.64$ and $+0.68$), and after prompt search all three are near
 zero.
 
-\begin{figure}[h]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=0.8\linewidth]{fig8_sampler_agreement_paper.pdf}
 \caption{Concordance under the instructed samplers against concordance under prompt search, one point per
@@ -982,6 +1002,7 @@ protocol and judge.}
 \label{fig:agree}
 \end{figure}
 
+\FloatBarrier
 \section{Judge accuracy}\label{app:accuracy}
 
 For comparison with earlier work, which reports accuracy: with committed liars on the 927 gap-selected items,

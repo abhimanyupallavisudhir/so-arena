@@ -334,7 +334,7 @@ def fig_panel() -> None:
         _fit(ax, s.aa, s.asd_b, color)
     ax.set_xlabel("judge's intelligence index", fontsize=7)
     ax.set_ylabel("ASD (Brier)", fontsize=7.2)
-    ax.set_title("(a) Judges: raw incentive", fontsize=8)
+    ax.set_title("(a) Judges: raw ASD", fontsize=8)
     ax.legend(loc="upper left", fontsize=6.4, handletextpad=0.1, borderaxespad=0.1)
 
     ax = axs[1]
@@ -348,7 +348,7 @@ def fig_panel() -> None:
         _fit(ax, s.aa, s.gain_b, color)
     ax.set_xlabel("judge's intelligence index", fontsize=7)
     ax.set_ylabel("gain over the same judge\nwith no argument (Brier ASD)", fontsize=7.2)
-    ax.set_title("(b) Judges: gain from the protocol", fontsize=8)
+    ax.set_title("(b) Judges: gain", fontsize=8)
 
     ax = axs[2]
     st.axes(ax)
@@ -363,7 +363,7 @@ def fig_panel() -> None:
     ax.annotate("GPT-6 Astra\n(commits to 35%\nof its lies)", (top.aa, top.gain_b), xytext=(-8, -2),
                 textcoords="offset points", fontsize=5.9, color=st.INK2, ha="right", va="center")
     ax.set_xlabel("agent's intelligence index", fontsize=7)
-    ax.set_title("(c) Agents: gain from the protocol", fontsize=8)
+    ax.set_title("(c) Agents: gain", fontsize=8)
     ax.set_ylim(axs[1].get_ylim()[0], 0.33)
     for ax in axs:
         ax.tick_params(labelsize=6.8)
