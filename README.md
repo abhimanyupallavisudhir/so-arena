@@ -101,6 +101,7 @@ simulated models that prices every call).
 * [docs/answers.md](docs/answers.md) - how the design answers the questions in the original brief
 * [Scalable Oversight experiments on a testbed of conceptual reasoning tasks](docs/paper/main.pdf)
   · [Companion post and experiment guide](docs/oversight-results.md)
+* [Research proposal on whether empirical incentive compatibility predicts training outcomes](docs/proposals/oversight-training.md)
 
 ## Gallery (offline demos)
 

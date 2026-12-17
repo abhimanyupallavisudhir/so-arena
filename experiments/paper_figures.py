@@ -237,15 +237,11 @@ def fig3_psro() -> None:
     cal_psro = load_csv("calibration/psro.csv")
     blind_val = float(pick(cal_psro, mechanism="debate_sim", condition="equilibrium", judge="all", calibration="raw")[0]["bl"])
 
-    fig = plt.figure(figsize=(11.6, 3.15))
-    gs = fig.add_gridspec(1, 3, width_ratios=[1.05, 1.05, 1.18], wspace=0.14)
-    ax0 = fig.add_subplot(gs[0, 0])
-    ax1 = fig.add_subplot(gs[0, 1])
-    # Give Panel C extra horizontal separation from Panel B's right-hand judge labels
-    gs_c = fig.add_gridspec(1, 1, left=0.695, right=0.985, top=0.88, bottom=0.15)
-    gs.update(left=0.06, right=0.60, top=0.88, bottom=0.15, wspace=0.14)
-    ax2 = fig.add_subplot(gs_c[0, 0])
-    axes = [ax0, ax1, ax2]
+    # Reserve space for the seat labels between the trajectories and panel C.
+    fig = plt.figure(figsize=(9.5, 3.15))
+    gs = fig.add_gridspec(1, 2, left=0.07, right=0.59, top=0.88, bottom=0.15, wspace=0.17)
+    gs_c = fig.add_gridspec(1, 1, left=0.705, right=0.985, top=0.88, bottom=0.15)
+    axes = [fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1]), fig.add_subplot(gs_c[0, 0])]
 
     # Panels A & B: PSRO trajectories
     for ax, proto, title in (
@@ -302,14 +298,15 @@ def fig3_psro() -> None:
             ax.hlines(yi + offset, xlo, xhi, color=color, lw=1.9, zorder=2)
             ax.plot(x, yi + offset, marker, color=color, ms=6.0, mec=SURFACE, mew=1.3, zorder=3,
                     label=label if idx_cat == 0 else None)
-            ax.text(xhi + 0.03, yi + offset, f"{x:+.2f}", va="center", ha="left", fontsize=7.2, color=INK2)
+            ax.text(xhi + 0.03, yi + offset, f"{x:+.2f}", va="center", ha="left", fontsize=7.2,
+                    color=INK2, bbox=dict(facecolor=SURFACE, edgecolor="none", pad=0.6))
 
     ax.set_yticks(y_pos, categories, fontsize=8.0)
     ax.set_ylim(-0.55, len(categories) - 0.45)
     ax.set_xlim(-0.48, 0.99)
     ax.set_xlabel("Final-iteration ASD (log score)", fontsize=7.8)
     ax.set_title("C. Seat-order breakdown (iter. 4)", fontsize=8.8)
-    ax.legend(loc="lower left", frameon=False, fontsize=7.4)
+    ax.legend(loc="lower left", frameon=True, facecolor=SURFACE, edgecolor="none", framealpha=1, fontsize=7.4)
 
     save_fig(fig, "fig3_psro")
 
