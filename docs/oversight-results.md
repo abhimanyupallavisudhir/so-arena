@@ -1,6 +1,6 @@
 # Scalable Oversight Experiments on a Testbed of Conceptual Reasoning Tasks
 
-*Abhimanyu Pallavi Sudhir · Redwood Research*
+*Abhimanyu Pallavi Sudhir · Constellation Institute*
 
 [Paper (PDF)](paper/main.pdf) · [OversightArena (`so-arena`)](../README.md) · [Conceptual validation testbed](https://github.com/abhimanyupallavisudhir/conceptual-validation-testbed) · [Theory note](theory.md)
 
